@@ -141,6 +141,8 @@ def analyze_acoustics(wav_path: Path) -> dict:
         "speech_s": round(speech_s, 2),
         "pause_s": round(pause_s, 2),
         "speech_ratio": round(speech_ratio, 3),
+        "speech_start_s": round(first_sp * hop_len / sr, 2),
+        "speech_end_s": round(last_sp * hop_len / sr, 2),
         "pauses": pauses,
         "long_pause_count": len(long_pauses),
         "f0_mean_hz": round(f0_mean, 1) if f0_mean is not None else None,

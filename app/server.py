@@ -4,7 +4,7 @@ import json
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import soundfile as sf
 
@@ -64,6 +64,7 @@ def _safe_name(name: str, default: str = "rehearsal.wav") -> str:
 
 
 def _resolve_audio_path(audio_id: str) -> Path | None:
+    audio_id = unquote(audio_id or "")
     if audio_id == "__midterm_eng__":
         return MIDTERM_ENG_SAMPLE if MIDTERM_ENG_SAMPLE.is_file() else None
     safe = _safe_name(audio_id, "")
@@ -285,7 +286,37 @@ class Handler(BaseHTTPRequestHandler):
                 acoustics["actual_wpm"] = round(word_count / (dur_s / 60.0), 1) if dur_s > 0 else 0.0
                 acoustics["articulation_wpm"] = round(word_count / (speech_s / 60.0), 1) if speech_s > 0 else 0.0
 
-                target_speed = str(req.get("target_speed") or "自然适中 (130-160 词/分)")
+                target_speed = str(req.get("target_speed") or "自然适中 (约 130–160 词/分)")
+                target_minutes = float(req.get("target_minutes") or 5.0)
+                wpm = acoustics["actual_wpm"]
+                if wpm <= 0:
+                    pace_verdict = "未检测到有效英文词数，无法评估语速。"
+                elif "偏慢" in target_speed:
+                    pace_verdict = (
+                        f"实测 {wpm} 词/分（符合偏慢清晰节奏）"
+                        if wpm <= 135
+                        else f"实测 {wpm} 词/分（略快于偏慢目标，关键概念处可再放慢）"
+                    )
+                elif "紧凑" in target_speed:
+                    pace_verdict = (
+                        f"实测 {wpm} 词/分（紧凑有冲劲）"
+                        if wpm >= 150
+                        else f"实测 {wpm} 词/分（偏慢，路演建议提速到 155–175 词/分）"
+                    )
+                else:
+                    if wpm < 120:
+                        pace_verdict = f"实测 {wpm} 词/分（整体偏慢，容易拖超时，建议略微加快）"
+                    elif wpm > 170:
+                        pace_verdict = f"实测 {wpm} 词/分（语速偏快，听众可能跟不上重点，记得句间换气）"
+                    else:
+                        pace_verdict = f"实测 {wpm} 词/分（处于上台自然舒适区间）"
+                target_s = target_minutes * 60.0
+                if target_s > 0 and dur_s < target_s * 0.6:
+                    pace_verdict += f"；本次仅 {dur_s:.0f}s，距离 {target_minutes:g} 分钟目标还差较多内容"
+                elif target_s > 0 and dur_s > target_s * 1.15:
+                    pace_verdict += f"；本次已达 {dur_s:.0f}s，超过 {target_minutes:g} 分钟目标上限，需删减"
+                acoustics["pace_verdict"] = pace_verdict
+
                 ppt_outline = str(req.get("ppt_outline") or "")
                 report = step2_analyze_with_audio_llm(
                     wav_path=wav_path,
@@ -295,7 +326,7 @@ class Handler(BaseHTTPRequestHandler):
                     user_corrections=list(req.get("user_corrections") or []),
                     topic=str(req.get("topic") or ""),
                     audience=str(req.get("audience") or ""),
-                    target_minutes=float(req.get("target_minutes") or 5.0),
+                    target_minutes=target_minutes,
                     style_goal=str(req.get("style_goal") or ""),
                     keywords=str(req.get("keywords") or ""),
                     target_speed=target_speed,
@@ -351,6 +382,21 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             self._json(200, report)
+            return
+
+        if path == "/api/tts":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw_body = self.rfile.read(length)
+            try:
+                req = json.loads(raw_body.decode("utf-8"))
+            except Exception as exc:
+                self._json(400, {"error": f"invalid JSON: {exc}"})
+                return
+            text = str(req.get("text") or "").strip()
+            if not text:
+                self._json(400, {"error": "empty text"})
+                return
+            self._json(200, synthesize_tts_clip(text, prefix="sec"))
             return
 
         self._json(404, {"error": "not found"})
