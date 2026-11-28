@@ -352,6 +352,7 @@ class Handler(BaseHTTPRequestHandler):
                 acoustics = analyze_acoustics(wav_path)
                 confirmed_text = str(req.get("confirmed_transcript") or "")
                 segments = list(req.get("segments") or [])
+                tts_voice = str(req.get("tts_voice") or "female").strip()
                 word_count = len([w for w in confirmed_text.split() if w.strip()])
                 dur_s = float(acoustics.get("duration_s") or 0.0)
                 speech_s = float(acoustics.get("speech_s") or 0.0)
@@ -452,7 +453,9 @@ class Handler(BaseHTTPRequestHandler):
                     item["orig_slice_url"] = (
                         f"/slice-audio?file={audio_id}&start={max(0.0, s - 0.15):.2f}&end={e + 0.15:.2f}"
                     )
-                    tts_info = synthesize_tts_clip(str(item.get("word") or ""), prefix="word")
+                    tts_info = synthesize_tts_clip(
+                        str(item.get("word") or ""), prefix="word", voice=tts_voice
+                    )
                     item["tts"] = tts_info
 
                 for item in report.get("delivery_flags", []):
@@ -472,7 +475,7 @@ class Handler(BaseHTTPRequestHandler):
                         item["orig_slice_url"] = (
                             f"/slice-audio?file={audio_id}&start={loc[0]:.2f}&end={loc[1]:.2f}&delivery=1"
                         )
-                    item["tts"] = synthesize_tts_clip(demo, prefix="phrase")
+                    item["tts"] = synthesize_tts_clip(demo, prefix="phrase", voice=tts_voice)
 
                 report["acoustics"] = acoustics
                 report["audio_id"] = audio_id
@@ -515,7 +518,8 @@ class Handler(BaseHTTPRequestHandler):
             if not text:
                 self._json(400, {"error": "empty text"})
                 return
-            self._json(200, synthesize_tts_clip(text, prefix="sec"))
+            voice = str(req.get("voice") or "female").strip()
+            self._json(200, synthesize_tts_clip(text, prefix="sec", voice=voice))
             return
 
         self._json(404, {"error": "not found"})

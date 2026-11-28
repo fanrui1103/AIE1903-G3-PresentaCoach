@@ -239,12 +239,18 @@
       "Example: Audio-LLM, Qwen3-Omni, mean-pooling, latency",
     "上传 PPT（可选 `.pptx` · 自动提取页码与专业词汇，防听错并对比篇幅）":
       "Upload slides (optional .pptx; extracts page structure and terminology)",
+    "拖拽 .pptx 文件到此处即可解析": "Drop a .pptx file here to parse it",
+    "拖拽 .pptx 文件到此处，或点击选择": "Drop a .pptx file here or click to choose",
+    "取消已上传 PPT": "Remove uploaded slides",
     "未上传 PPT（不上传也能直接练）。": "No slides uploaded. You can still practice.",
     "展开高级补充（听众 / 手动补充关键词或提纲 · 均为可选）":
       "Advanced details (audience, keywords, or outline; all optional)",
     "目标听众（可选）": "Audience (optional)",
     "手动补充关键词或参考提纲（可选）": "Keywords or outline (optional)",
     "方式 A：直接录音（浏览器麦克风）": "Record directly in the browser",
+    "示范音色（男声 / 女声）": "Model voice",
+    "女声（Cherry）": "Female (Cherry)",
+    "男声（Ethan）": "Male (Ethan)",
     "录音中 ·": "Recording ·",
     "开始录音": "Start recording",
     "停止录音": "Stop recording",
@@ -252,6 +258,13 @@
       "Load the built-in 2 min 20 sec rehearsal sample",
     "方式 B：上传本地录音（支持 `.wav` / `.mp3` / `.m4a` / `.ogg`）":
       "Upload a local recording (.wav, .mp3, .m4a, or .ogg)",
+    "方式 B：上传本地录音（点击选择，或直接把文件拖进来）":
+      "Upload a local recording (choose a file or drag it here)",
+    "拖拽音频文件到此处即可载入": "Drop an audio file here",
+    "拖拽音频文件到此处，或点击选择": "Drop an audio file here or click to choose",
+    "清除当前音频": "Clear current audio",
+    "已清除音频，可重新选择或录音。":
+      "Audio cleared. Choose another file or record again.",
     "尚未选择音频。": "No audio selected.",
     "开始第 1 步：转写与声学体检":
       "Start Step 1: Transcribe and analyze acoustics",
@@ -267,6 +280,7 @@
       "Confirm and generate the report with model pronunciation",
     "第 3 步：PresentaCoach 实战改稿与诊断报告":
       "Step 3: Presentation coaching report",
+    "报告示范音色（可随时切换）：": "Report model voice (change at any time):",
     "一、逐段对照改稿（可直接照着念上台）":
       "1. Section-by-section revised script",
     "标记说明：": "Legend:",
@@ -311,6 +325,8 @@
     "建议：重音放在第一音节 /ˈmɒd.əl/，结尾 /l/ 舌尖轻抵上齿龈。":
       "Stress the first syllable in /ˈmɒd.əl/ and finish /l/ with the tongue lightly against the ridge.",
     "🎙️ 听我原声": "Play my recording",
+    "🔊 听标准发音": "Hear model pronunciation",
+    "🔊 听示范断句": "Hear model phrasing",
     "🔊 听标准发音 (本地试听)": "Hear model pronunciation (local)",
     "连读较快导致第二音节吞音。": "Fast connected speech causes the second syllable to be swallowed.",
     "建议：放慢半拍读清 /ˈdem.ən.streɪt/，重音在开头。":

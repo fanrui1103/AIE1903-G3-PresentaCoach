@@ -425,6 +425,41 @@ button.mini-btn { min-height: 30px; padding: 5px 10px; font-size: 10px; }
 
 .file-picker:hover { border-color: #aabfc4; }
 
+.drop-zone {
+  position: relative;
+  min-height: 96px;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  border: 1.5px dashed #b9c5c8;
+  border-radius: 14px;
+  background: #fbf9f3;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.drop-zone:hover,
+.drop-zone.drag-over {
+  border-color: #70a3a4;
+  background: #eff7f6;
+}
+
+.drop-zone input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.drop-hint {
+  max-width: 90%;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: center;
+}
+
 audio { margin: 9px 0 5px; }
 
 #recMeter {

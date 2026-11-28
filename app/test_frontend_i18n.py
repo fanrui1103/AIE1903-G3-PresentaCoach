@@ -33,6 +33,19 @@ class FrontendI18nTests(unittest.TestCase):
         self.assertIn('form.getfirst("locale")', server)
         self.assertIn('req.get("locale")', server)
         self.assertIn("locale=locale", server)
+        self.assertIn('path.startswith("/static/")', server)
+
+    def test_team_upload_and_voice_controls_are_preserved(self):
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        for element_id in (
+            "pptxDropZone",
+            "dropZone",
+            "clearPptxBtn",
+            "clearFileBtn",
+            "ttsVoice",
+            "reportVoice",
+        ):
+            self.assertIn(f'id="{element_id}"', html)
 
     def test_cloud_explanation_languages(self):
         self.assertEqual(_explanation_language("zh-Hans"), "Simplified Chinese")
