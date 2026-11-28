@@ -251,6 +251,9 @@
           </div>
           <audio id="mainPlayer" controls></audio>
           <p class="sub" id="audioHint">尚未选择音频。</p>
+          <div style="margin-top:6px;">
+            <button type="button" id="clearFileBtn" class="mini-btn" disabled>取消已上传文件</button>
+          </div>
           <div style="margin-top:12px;">
             <button type="button" class="primary" id="step1Btn" disabled>开始第 1 步：转写与声学体检</button>
           </div>
@@ -507,6 +510,7 @@
       document.getElementById("recBtn").disabled = false;
       document.getElementById("stopBtn").disabled = true;
       step1Btn.disabled = false;
+      document.getElementById("clearFileBtn").disabled = false;
       setStatus("录音完成，可开始分析。");
     });
 
@@ -530,6 +534,7 @@
 
     async function handleAudioFile(f) {
       if (!f) return;
+      document.getElementById("clearFileBtn").disabled = false;
       useDemoSample = false;
       mainPlayer.src = URL.createObjectURL(f);
       if (f.name.toLowerCase().endsWith(".wav")) {
@@ -575,12 +580,26 @@
       if (e.target !== document.getElementById("fileInput")) document.getElementById("fileInput").click();
     });
 
+    document.getElementById("clearFileBtn").addEventListener("click", () => {
+      currentBlob = null;
+      useDemoSample = false;
+      document.getElementById("fileInput").value = "";
+      mainPlayer.removeAttribute("src");
+      mainPlayer.load();
+      audioHint.textContent = "尚未选择音频。";
+      step1Btn.disabled = true;
+      document.getElementById("clearFileBtn").disabled = true;
+      dropZone.classList.remove("drag-over");
+      setStatus("已取消上传文件，可重新选择或录音。");
+    });
+
     document.getElementById("demoBtn").addEventListener("click", () => {
       useDemoSample = true;
       currentBlob = null;
       mainPlayer.src = "/sample-audio/eng_demo";
       audioHint.textContent = "已载入内置英文测试录音（LibriSpeech 实测语音）。";
       step1Btn.disabled = false;
+      document.getElementById("clearFileBtn").disabled = false;
       setStatus("已载入演示样例，可点击开始第 1 步。");
     });
 
@@ -1060,6 +1079,7 @@
       mainPlayer.load();
       document.getElementById("fileInput").value = "";
       step1Btn.disabled = true;
+      document.getElementById("clearFileBtn").disabled = true;
       step2Card.classList.add("hidden");
       step3Card.classList.add("hidden");
       audioHint.textContent = "已保留你的时长、语速、风格和 PPT 设置，请直接开始新一轮录音！";
