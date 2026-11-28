@@ -1,6 +1,7 @@
 """Local HTTP server for PresentaCoach (AIE1903 Group 3 Final Project)."""
 import cgi
 import json
+import mimetypes
 import re
 import socket
 import time
@@ -156,6 +157,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, html_path.read_bytes(), "text/html; charset=utf-8")
             return
 
+        if path.startswith("/static/"):
+            relative_path = path.removeprefix("/static/")
+            candidate = (STATIC_DIR / relative_path).resolve()
+            static_root = STATIC_DIR.resolve()
+            if candidate != static_root and static_root not in candidate.parents:
+                self._json(404, {"error": "not found"})
+                return
+            if not candidate.is_file():
+                self._json(404, {"error": "not found"})
+                return
+            ctype = mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
+            self._send(200, candidate.read_bytes(), ctype)
+            return
+
         if path == "/api/status":
             files = sorted(
                 [p.name for p in RECORDINGS_DIR.glob("*.wav") if p.is_file()],
@@ -259,6 +274,7 @@ class Handler(BaseHTTPRequestHandler):
             keywords = str(form.getfirst("keywords") or "")
             ppt_outline = str(form.getfirst("ppt_outline") or "")
             sample_key = str(form.getfirst("sample_key") or "")
+            locale = str(form.getfirst("locale") or "zh-Hans")
 
             if sample_key == "eng_demo":
                 if not MIDTERM_ENG_SAMPLE.is_file():
@@ -296,6 +312,7 @@ class Handler(BaseHTTPRequestHandler):
                     target_minutes=target_minutes,
                     keywords=keywords,
                     ppt_outline=ppt_outline,
+                    locale=locale,
                 )
             except Exception as exc:
                 self._json(500, {"error": str(exc)})
@@ -345,33 +362,65 @@ class Handler(BaseHTTPRequestHandler):
 
                 target_speed = str(req.get("target_speed") or "自然适中 (约 130–160 词/分)")
                 target_minutes = float(req.get("target_minutes") or 5.0)
+                locale = str(req.get("locale") or "zh-Hans")
                 wpm = acoustics["actual_wpm"]
-                if wpm <= 0:
-                    pace_verdict = "未检测到有效英文词数，无法评估语速。"
-                elif "偏慢" in target_speed:
-                    pace_verdict = (
-                        f"实测 {wpm} 词/分（符合偏慢清晰节奏）"
-                        if wpm <= 135
-                        else f"实测 {wpm} 词/分（略快于偏慢目标，关键概念处可再放慢）"
-                    )
-                elif "紧凑" in target_speed:
-                    pace_verdict = (
-                        f"实测 {wpm} 词/分（紧凑有冲劲）"
-                        if wpm >= 150
-                        else f"实测 {wpm} 词/分（偏慢，路演建议提速到 155–175 词/分）"
-                    )
+                target_s = target_minutes * 60.0
+                if locale == "en":
+                    if wpm <= 0:
+                        pace_verdict = "No usable English words were detected, so pace cannot be evaluated."
+                    elif "偏慢" in target_speed:
+                        pace_verdict = (
+                            f"Measured {wpm} wpm (in the slower-and-clearer range)."
+                            if wpm <= 135
+                            else f"Measured {wpm} wpm (slightly faster than the slower target; slow down around key concepts)."
+                        )
+                    elif "紧凑" in target_speed:
+                        pace_verdict = (
+                            f"Measured {wpm} wpm (compact and energetic)."
+                            if wpm >= 150
+                            else f"Measured {wpm} wpm (slow for a pitch; aim for 155–175 wpm)."
+                        )
+                    elif wpm < 120:
+                        pace_verdict = f"Measured {wpm} wpm (slow overall; speed up slightly to avoid overtime)."
+                    elif wpm > 170:
+                        pace_verdict = f"Measured {wpm} wpm (fast; breathe between sentences so the audience can follow)."
+                    else:
+                        pace_verdict = f"Measured {wpm} wpm (a natural on-stage pace)."
+                    if target_s > 0 and dur_s < target_s * 0.6:
+                        pace_verdict += (
+                            f" This take is only {dur_s:.0f}s and needs more content for a "
+                            f"{target_minutes:g}-minute target."
+                        )
+                    elif target_s > 0 and dur_s > target_s * 1.15:
+                        pace_verdict += (
+                            f" This take is {dur_s:.0f}s and exceeds the "
+                            f"{target_minutes:g}-minute target, so trim it."
+                        )
                 else:
-                    if wpm < 120:
+                    if wpm <= 0:
+                        pace_verdict = "未检测到有效英文词数，无法评估语速。"
+                    elif "偏慢" in target_speed:
+                        pace_verdict = (
+                            f"实测 {wpm} 词/分（符合偏慢清晰节奏）"
+                            if wpm <= 135
+                            else f"实测 {wpm} 词/分（略快于偏慢目标，关键概念处可再放慢）"
+                        )
+                    elif "紧凑" in target_speed:
+                        pace_verdict = (
+                            f"实测 {wpm} 词/分（紧凑有冲劲）"
+                            if wpm >= 150
+                            else f"实测 {wpm} 词/分（偏慢，路演建议提速到 155–175 词/分）"
+                        )
+                    elif wpm < 120:
                         pace_verdict = f"实测 {wpm} 词/分（整体偏慢，容易拖超时，建议略微加快）"
                     elif wpm > 170:
                         pace_verdict = f"实测 {wpm} 词/分（语速偏快，听众可能跟不上重点，记得句间换气）"
                     else:
                         pace_verdict = f"实测 {wpm} 词/分（处于上台自然舒适区间）"
-                target_s = target_minutes * 60.0
-                if target_s > 0 and dur_s < target_s * 0.6:
-                    pace_verdict += f"；本次仅 {dur_s:.0f}s，距离 {target_minutes:g} 分钟目标还差较多内容"
-                elif target_s > 0 and dur_s > target_s * 1.15:
-                    pace_verdict += f"；本次已达 {dur_s:.0f}s，超过 {target_minutes:g} 分钟目标上限，需删减"
+                    if target_s > 0 and dur_s < target_s * 0.6:
+                        pace_verdict += f"；本次仅 {dur_s:.0f}s，距离 {target_minutes:g} 分钟目标还差较多内容"
+                    elif target_s > 0 and dur_s > target_s * 1.15:
+                        pace_verdict += f"；本次已达 {dur_s:.0f}s，超过 {target_minutes:g} 分钟目标上限，需删减"
                 acoustics["pace_verdict"] = pace_verdict
 
                 ppt_outline = str(req.get("ppt_outline") or "")
@@ -388,6 +437,7 @@ class Handler(BaseHTTPRequestHandler):
                     keywords=str(req.get("keywords") or ""),
                     target_speed=target_speed,
                     ppt_outline=ppt_outline,
+                    locale=locale,
                 )
 
                 # Attach original slice URL + TTS standard audio URL for flagged words & phrases

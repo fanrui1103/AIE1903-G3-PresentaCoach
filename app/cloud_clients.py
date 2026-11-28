@@ -13,6 +13,13 @@ import requests
 from config import RESULTS_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
 
 
+def _explanation_language(locale: str) -> str:
+    return {
+        "en": "English",
+        "zh-Hant": "Traditional Chinese",
+    }.get(locale, "Simplified Chinese")
+
+
 def _encode_wav_b64(wav_path: Path) -> str:
     return base64.b64encode(wav_path.read_bytes()).decode("ascii")
 
@@ -241,6 +248,7 @@ def step1_transcribe_and_check(
     target_minutes: float,
     keywords: str,
     ppt_outline: str = "",
+    locale: str = "zh-Hans",
 ) -> dict:
     """
     Step 1: Transcribe practice audio and identify 0-3 low-confidence / ambiguous
@@ -280,7 +288,10 @@ def step1_transcribe_and_check(
                         "First, we build a local server and use a large model to analyze the audio.",
                         "First, we build a local server and use a large mode to check the audio.",
                     ],
-                    "reason": "“mold”疑似因尾音/连读导致识别偏差（结合语境推测为 model）。",
+                    "reason": {
+                        "en": "“mold” may be a misheard “model” caused by the ending or connected speech.",
+                        "zh-Hant": "「mold」疑似因尾音或連讀導致辨識偏差（結合語境推測為 model）。",
+                    }.get(locale, "“mold”疑似因尾音/连读导致识别偏差（结合语境推测为 model）。"),
                 },
                 {
                     "id": 2,
@@ -318,7 +329,8 @@ def step1_transcribe_and_check(
         "Tasks:\n"
         "1. Split the verbatim transcript into 1 to 8 natural sentence segments with approximate start_s and end_s timestamps within [0, duration].\n"
         "2. Listen to the audio and check against the transcript and keywords. Flag at most 1 to 3 segments (uncertain: true) ONLY if a word sounds unclear, ambiguous, or possibly misheard; if everything is crystal clear, keep all segments uncertain: false.\n"
-        "3. For any uncertain segment, provide 2 plausible intended English interpretations in `candidates` and a short Chinese `reason`.\n\n"
+        "3. For any uncertain segment, provide 2 plausible intended English interpretations in `candidates` "
+        f"and a short {_explanation_language(locale)} `reason`.\n\n"
         "Return ONLY valid JSON:\n"
         "{\n"
         '  "segments": [\n'
@@ -385,6 +397,7 @@ def step2_analyze_with_audio_llm(
     keywords: str,
     target_speed: str = "自然适中 (130-160 词/分)",
     ppt_outline: str = "",
+    locale: str = "zh-Hans",
 ) -> dict:
     """
     Step 2: Send original audio + confirmed transcript + local VAD/F0 metrics to
@@ -512,7 +525,10 @@ def step2_analyze_with_audio_llm(
         f"Original ASR transcript: {raw_transcript}\n"
         f"User-confirmed transcript: {confirmed_transcript}\n"
         f"User manual corrections (strongest hints of mispronounced words): {json.dumps(user_corrections, ensure_ascii=False)}\n\n"
-        "Return ONLY ONE valid JSON object with ALL fields below. Keep explanations/critiques/why/issue/tip/note/reason in Simplified Chinese, and keep ALL spoken English fields (`suggested_break`, `grammar_notes.revised`, `script_sections.revised`) strictly in English (NEVER translate the speech into Chinese!). Put `script_sections` LAST:\n"
+        "Return ONLY ONE valid JSON object with ALL fields below. "
+        f"Keep explanations/critiques/why/issue/tip/note/reason in {_explanation_language(locale)}, "
+        "and keep ALL spoken English fields (`suggested_break`, `grammar_notes.revised`, "
+        "`script_sections.revised`) strictly in English. Put `script_sections` LAST:\n"
         "{\n"
         '  "scores": {"clarity_score": 0-100, "grammar_score": 0-100, "fluency_score": 0-100, "structure_score": 0-100},\n'
         '  "summary": {"top_two_priorities": ["可执行的具体改进1（含改法）", "可执行的具体改进2（含改法）"], "overall_note": "1-2句直白总评：像不像上台做Pre、最大短板是什么"},\n'

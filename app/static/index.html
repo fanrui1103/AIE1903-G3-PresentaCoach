@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>PresentaCoach · 声演教练</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
   <style>
     :root {
       --bg: #f5f3ee;
@@ -156,16 +157,74 @@
     .drop-zone.drag-over { border-color: var(--accent); background: #eef5ff; }
     .drop-hint { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
   </style>
+  <link rel="stylesheet" href="/static/theme.css" />
 </head>
 <body>
+  <div class="app-shell">
+    <aside class="coach-sidebar" aria-label="练习导航">
+      <a class="coach-brand" href="#step1Card" aria-label="PresentaCoach">
+        <span class="brand-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span><strong>PresentaCoach</strong><small data-static>声演教练</small></span>
+      </a>
+      <nav class="coach-nav">
+        <a class="is-active" href="#step1Card" data-step-link="1">
+          <span>01</span>
+          <div><strong data-static>新建练习</strong><small data-static>录音与演讲目标</small></div>
+        </a>
+        <a href="#step2Card" data-step-link="2">
+          <span>02</span>
+          <div><strong data-static>核对转写</strong><small data-static>确认真正想表达的意思</small></div>
+        </a>
+        <a href="#step3Card" data-step-link="3">
+          <span>03</span>
+          <div><strong data-static>诊断报告</strong><small data-static>改稿、发音与表现</small></div>
+        </a>
+        <a href="#compareBox">
+          <span>↺</span>
+          <div><strong data-static>练习记录</strong><small data-static>对比两次表现</small></div>
+        </a>
+      </nav>
+      <div class="sidebar-method">
+        <span class="method-dot"></span>
+        <div>
+          <strong>ASR + Audio-LLM + TTS</strong>
+          <small data-static>真实音频分析闭环</small>
+        </div>
+      </div>
+      <div class="sidebar-profile">
+        <span>Z</span>
+        <div><strong>Zhu Zhiming</strong><small data-static>前端与交互</small></div>
+      </div>
+    </aside>
+
+    <div class="main-pane">
   <main>
     <header>
       <div>
+        <p class="eyebrow">AI Presentation Practice</p>
         <h1>PresentaCoach · 声演教练</h1>
         <p class="sub">AIE1903 Group 3 · ASR + Audio-LLM 直听分析 + TTS 标准音闭环</p>
       </div>
-      <div id="apiBadge" class="badge">正在检查服务状态…</div>
+      <div class="header-actions">
+        <label class="language-select" title="Language" data-label="简体中文">
+          <span class="sr-only">Language</span>
+          <select id="language-select" aria-label="Language">
+            <option value="zh-Hans">简体中文</option>
+            <option value="zh-Hant">繁體中文</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+        <div id="apiBadge" class="badge">正在检查服务状态…</div>
+      </div>
     </header>
+
+    <nav class="flow-nav" aria-label="练习步骤">
+      <a href="#step1Card" class="is-active"><b>1</b><span data-static>录音与目标</span></a>
+      <i></i>
+      <a href="#step2Card"><b>2</b><span data-static>确认转写</span></a>
+      <i></i>
+      <a href="#step3Card"><b>3</b><span data-static>生成报告</span></a>
+    </nav>
 
     <!-- STEP 1 -->
     <section id="step1Card" class="card">
@@ -214,11 +273,11 @@
           <label>上传 PPT（可选 `.pptx` · 自动提取页码与专业词汇，防听错并对比篇幅）</label>
           <div id="pptxDropZone" class="drop-zone" style="margin-bottom:6px;">
             <input id="pptxInput" type="file" accept=".pptx" style="margin-bottom:4px;" />
-            <div class="drop-hint">拖拽 .pptx 文件到此处即可解析</div>
+            <div class="drop-hint" data-static>拖拽 .pptx 文件到此处，或点击选择</div>
           </div>
           <div id="pptxStatus" class="sub" style="margin-bottom:4px;">未上传 PPT（不上传也能直接练）。</div>
           <div style="margin-bottom:10px;">
-            <button type="button" id="clearPptxBtn" class="mini-btn" disabled>取消已上传 PPT</button>
+            <button type="button" id="clearPptxBtn" class="mini-btn" disabled data-static>取消已上传 PPT</button>
           </div>
 
           <details>
@@ -250,12 +309,12 @@
           <label style="margin-top:8px;">方式 B：上传本地录音（点击选择，或直接把文件拖进来）</label>
           <div id="dropZone" class="drop-zone">
             <input id="fileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,audio/*" />
-            <div class="drop-hint">拖拽音频文件到此处即可载入</div>
+            <div class="drop-hint" data-static>拖拽音频文件到此处，或点击选择</div>
           </div>
           <audio id="mainPlayer" controls></audio>
           <p class="sub" id="audioHint">尚未选择音频。</p>
           <div style="margin-top:6px;">
-            <button type="button" id="clearFileBtn" class="mini-btn" disabled>清除当前音频</button>
+            <button type="button" id="clearFileBtn" class="mini-btn" disabled data-static>清除当前音频</button>
           </div>
           <div style="margin-top:12px;">
             <button type="button" class="primary" id="step1Btn" disabled>开始第 1 步：转写与声学体检</button>
@@ -356,7 +415,10 @@
 
     <audio id="clipPlayer" class="hidden"></audio>
   </main>
+    </div>
+  </div>
 
+  <script src="/static/i18n.js"></script>
   <script>
     const apiBadge = document.getElementById("apiBadge");
     const statusBar = document.getElementById("statusBar");
@@ -650,7 +712,7 @@
       const selection = audioSelectionVersion;
       const targetMinVal = Number(document.getElementById("targetMin").value);
       if (!targetMinVal || targetMinVal <= 0) {
-        alert("「目标时长（分钟）」为必选项，请填写或点选一个大于 0 的时长！");
+        alert(window.PresentaCoachI18n?.t("「目标时长（分钟）」为必选项，请填写或点选一个大于 0 的时长！") || "「目标时长（分钟）」为必选项，请填写或点选一个大于 0 的时长！");
         document.getElementById("targetMin").focus();
         return;
       }
@@ -664,6 +726,7 @@
       form.append("target_minutes", String(targetMinVal));
       form.append("keywords", document.getElementById("keywords").value.trim());
       form.append("ppt_outline", pptOutlineText);
+      form.append("locale", document.documentElement.lang || "zh-Hans");
       if (useDemoSample) {
         form.append("sample_key", "eng_demo");
       } else if (currentBlob) {
@@ -752,7 +815,7 @@
 
     function speakStandardFallback(text, voice) {
       if (!("speechSynthesis" in window)) {
-        alert("当前浏览器不支持离线语音合成，请配置云端 API Key。");
+        alert(window.PresentaCoachI18n?.t("当前浏览器不支持离线语音合成，请配置云端 API Key。") || "当前浏览器不支持离线语音合成，请配置云端 API Key。");
         return;
       }
       clipPlayer.pause();
@@ -837,6 +900,7 @@
         style_goal: getSelectedStyle(),
         keywords: document.getElementById("keywords").value.trim(),
         ppt_outline: pptOutlineText,
+        locale: document.documentElement.lang || "zh-Hans",
       };
 
       try {

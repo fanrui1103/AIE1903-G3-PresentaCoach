@@ -48,7 +48,10 @@ class DeliveryPlaybackTest(unittest.TestCase):
                 patch.object(server, "HISTORY_FILE", directory / "history.jsonl"),
                 patch.object(server, "analyze_acoustics", return_value={"duration_s": 6, "speech_s": 4}),
                 patch.object(server, "step2_analyze_with_audio_llm",
-                             side_effect=lambda **_: {"delivery_flags": [dict(flag) for flag in flags]}),
+                             side_effect=lambda **options: {
+                                 "delivery_flags": [dict(flag) for flag in flags],
+                                 "locale": options["locale"],
+                             }),
                 patch.object(server, "transcribe_playback_clip", side_effect=recognize),
                 patch.object(server, "synthesize_tts_clip", side_effect=lambda text, **options: {
                     "text": text, "voice": options["voice"],
@@ -76,9 +79,13 @@ class DeliveryPlaybackTest(unittest.TestCase):
 
                     payload["verify_delivery_audio"] = True
                     payload["tts_voice"] = "male"
+                    payload["locale"] = "en"
                     response = requests.post(base + "/api/step2_analyze", json=payload, timeout=5)
                     response.raise_for_status()
-                    matched, mismatched, corrected, unknown = response.json()["delivery_flags"]
+                    report = response.json()
+                    self.assertEqual(report["locale"], "en")
+                    self.assertIn("Measured", report["acoustics"]["pace_verdict"])
+                    matched, mismatched, corrected, unknown = report["delivery_flags"]
                     self.assertEqual(len(actual_wavs), 3)
                     self.assertEqual(matched["tts"]["text"], demo)
                     self.assertEqual(matched["tts"]["voice"], "male")
