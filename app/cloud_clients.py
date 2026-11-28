@@ -4,6 +4,8 @@ import hashlib
 import json
 import re
 import time
+from difflib import SequenceMatcher
+from math import isclose, isfinite
 from pathlib import Path
 
 import requests
@@ -132,65 +134,71 @@ def _locate_flag_time(
     text: str,
     confirmed_transcript: str,
     segments: list[dict],
-    acoustics: dict,
+    timestamp_hint: float | None,
 ) -> tuple[float, float] | None:
-    """Map an exact transcript substring to real audio time.
-
-    We never trust the LLM's guessed timestamps: locate the word/phrase inside
-    the confirmed transcript, then map its character offsets to time using the
-    VAD-aligned step-1 sentence segments (with intra-sentence proportional
-    interpolation). Falls back to a speech-span proportional estimate when no
-    segment match is available.
-    """
+    """Estimate a flag's position within its original VAD-aligned sentences."""
     needle = _norm_text(text)
-    haystack = _norm_text(confirmed_transcript)
-    if not needle or needle not in haystack:
+    confirmed = _norm_text(confirmed_transcript)
+    if not needle or not segments:
         return None
 
+    # Match whole words and allow an occurrence to share words with another phrase.
+    pattern = rf"(?=(?<!\w)({re.escape(needle)})(?!\w))"
+    matches = list(re.finditer(pattern, confirmed))
+    if not matches:
+        return None
+
+    original_parts = []
     spans = []
     cursor = 0
-    for seg in segments or []:
-        seg_text = _norm_text(seg.get("text") or "")
-        if not seg_text:
+    for segment in segments:
+        sentence = _norm_text(segment.get("text"))
+        if not sentence:
             continue
-        idx = haystack.find(seg_text, cursor)
-        if idx < 0:
-            continue
-        spans.append(
-            {
-                "cs": idx,
-                "ce": idx + len(seg_text),
-                "ts": float(seg.get("start_s") or 0.0),
-                "te": float(seg.get("end_s") or 0.0),
-            }
-        )
-        cursor = idx + len(seg_text)
+        start_s = float(segment["start_s"])
+        end_s = float(segment["end_s"])
+        end = cursor + len(sentence)
+        original_parts.append(sentence)
+        if 0 <= start_s < end_s and isfinite(end_s):
+            spans.append((cursor, end, start_s, end_s))
+        cursor = end + 1
 
-    p = haystack.find(needle)
-    q = p + len(needle)
+    original = " ".join(original_parts)
+    edits = SequenceMatcher(None, original, confirmed, autojunk=False).get_opcodes()
 
-    def _time_at(pos: int) -> float | None:
-        for sp in spans:
-            if sp["cs"] <= pos <= sp["ce"]:
-                frac = (pos - sp["cs"]) / max(1, sp["ce"] - sp["cs"])
-                return sp["ts"] + frac * (sp["te"] - sp["ts"])
+    def time_at(position: int, *, end_boundary: bool) -> float | None:
+        for tag, old_start, old_end, new_start, new_end in edits:
+            if not new_start <= position < new_end:
+                continue
+            if tag == "insert":
+                return None
+            offset = position - new_start + int(end_boundary)
+            original_position = old_start + offset * (old_end - old_start) / (new_end - new_start)
+            for left, right, start_s, end_s in spans:
+                if tag == "replace" and not left <= old_start < old_end <= right:
+                    continue
+                inside = left < original_position <= right if end_boundary else left <= original_position < right
+                if inside:
+                    return start_s + (original_position - left) / (right - left) * (end_s - start_s)
+            return None
         return None
 
-    t_start = _time_at(p)
-    t_end = _time_at(max(p, q - 1))
-
-    if t_start is None:
-        ss = float(acoustics.get("speech_start_s") or 0.0)
-        se = float(acoustics.get("speech_end_s") or 0.0)
-        if se <= ss:
+    candidates = []
+    for match in matches:
+        start_s = time_at(match.start(1), end_boundary=False)
+        end_s = time_at(match.end(1) - 1, end_boundary=True)
+        if start_s is None or end_s is None or end_s <= start_s:
             return None
-        frac_s = p / max(1, len(haystack))
-        frac_e = q / max(1, len(haystack))
-        return (ss + frac_s * (se - ss), ss + frac_e * (se - ss))
+        candidates.append((start_s, end_s))
 
-    if t_end is None or t_end <= t_start:
-        t_end = t_start + 0.5
-    return (t_start, t_end)
+    if len(candidates) == 1:
+        return candidates[0]
+    if timestamp_hint is None or not isfinite(timestamp_hint) or timestamp_hint < 0:
+        return None
+    ranked = sorted(candidates, key=lambda bounds: abs(bounds[0] - timestamp_hint))
+    if isclose(abs(ranked[0][0] - timestamp_hint), abs(ranked[1][0] - timestamp_hint), abs_tol=0.01):
+        return None
+    return ranked[0]
 
 
 def step1_transcribe_and_check(

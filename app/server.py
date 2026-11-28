@@ -338,7 +338,8 @@ class Handler(BaseHTTPRequestHandler):
                 # Attach original slice URL + TTS standard audio URL for flagged words & phrases
                 for item in report.get("pronunciation_flags", []):
                     loc = _locate_flag_time(
-                        str(item.get("word") or ""), confirmed_text, segments, acoustics
+                        str(item.get("word") or ""), confirmed_text, segments,
+                        float(item["start_s"]) if item.get("start_s") is not None else None,
                     )
                     if loc:
                         item["start_s"], item["end_s"] = round(loc[0], 2), round(loc[1], 2)
@@ -352,7 +353,8 @@ class Handler(BaseHTTPRequestHandler):
 
                 for item in report.get("delivery_flags", []):
                     loc = _locate_flag_time(
-                        str(item.get("phrase") or ""), confirmed_text, segments, acoustics
+                        str(item.get("phrase") or ""), confirmed_text, segments,
+                        float(item["start_s"]) if item.get("start_s") is not None else None,
                     )
                     if loc:
                         item["start_s"], item["end_s"] = round(loc[0], 2), round(loc[1], 2)
