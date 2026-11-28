@@ -625,6 +625,7 @@
       const payload = {
         audio_id: currentStep1.audio_id,
         raw_transcript: currentStep1.asr.raw_transcript,
+        segments: currentStep1.asr.segments || [],
         confirmed_transcript: document.getElementById("confirmedText").value,
         user_corrections: userCorrections,
         topic: document.getElementById("topic").value.trim(),

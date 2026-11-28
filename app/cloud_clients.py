@@ -124,6 +124,75 @@ def _realign_segments_to_acoustics(segments: list[dict], acoustics: dict) -> lis
     return segments
 
 
+def _norm_text(s: str) -> str:
+    return " ".join(str(s or "").lower().split())
+
+
+def _locate_flag_time(
+    text: str,
+    confirmed_transcript: str,
+    segments: list[dict],
+    acoustics: dict,
+) -> tuple[float, float] | None:
+    """Map an exact transcript substring to real audio time.
+
+    We never trust the LLM's guessed timestamps: locate the word/phrase inside
+    the confirmed transcript, then map its character offsets to time using the
+    VAD-aligned step-1 sentence segments (with intra-sentence proportional
+    interpolation). Falls back to a speech-span proportional estimate when no
+    segment match is available.
+    """
+    needle = _norm_text(text)
+    haystack = _norm_text(confirmed_transcript)
+    if not needle or needle not in haystack:
+        return None
+
+    spans = []
+    cursor = 0
+    for seg in segments or []:
+        seg_text = _norm_text(seg.get("text") or "")
+        if not seg_text:
+            continue
+        idx = haystack.find(seg_text, cursor)
+        if idx < 0:
+            continue
+        spans.append(
+            {
+                "cs": idx,
+                "ce": idx + len(seg_text),
+                "ts": float(seg.get("start_s") or 0.0),
+                "te": float(seg.get("end_s") or 0.0),
+            }
+        )
+        cursor = idx + len(seg_text)
+
+    p = haystack.find(needle)
+    q = p + len(needle)
+
+    def _time_at(pos: int) -> float | None:
+        for sp in spans:
+            if sp["cs"] <= pos <= sp["ce"]:
+                frac = (pos - sp["cs"]) / max(1, sp["ce"] - sp["cs"])
+                return sp["ts"] + frac * (sp["te"] - sp["ts"])
+        return None
+
+    t_start = _time_at(p)
+    t_end = _time_at(max(p, q - 1))
+
+    if t_start is None:
+        ss = float(acoustics.get("speech_start_s") or 0.0)
+        se = float(acoustics.get("speech_end_s") or 0.0)
+        if se <= ss:
+            return None
+        frac_s = p / max(1, len(haystack))
+        frac_e = q / max(1, len(haystack))
+        return (ss + frac_s * (se - ss), ss + frac_e * (se - ss))
+
+    if t_end is None or t_end <= t_start:
+        t_end = t_start + 0.5
+    return (t_start, t_end)
+
+
 def step1_transcribe_and_check(
     wav_path: Path,
     acoustics: dict,
