@@ -216,7 +216,10 @@
             <input id="pptxInput" type="file" accept=".pptx" style="margin-bottom:4px;" />
             <div class="drop-hint">拖拽 .pptx 文件到此处即可解析</div>
           </div>
-          <div id="pptxStatus" class="sub" style="margin-bottom:10px;">未上传 PPT（不上传也能直接练）。</div>
+          <div id="pptxStatus" class="sub" style="margin-bottom:4px;">未上传 PPT（不上传也能直接练）。</div>
+          <div style="margin-bottom:10px;">
+            <button type="button" id="clearPptxBtn" class="mini-btn" disabled>取消已上传 PPT</button>
+          </div>
 
           <details>
             <summary style="cursor:pointer; font-size:0.88rem; color:var(--accent); font-weight:600;">展开高级补充（听众 / 手动补充关键词或提纲 · 均为可选）</summary>
@@ -391,8 +394,11 @@
       else box.classList.add("hidden");
     });
 
+    let autoPptxKeywords = "";
+
     async function handlePptxFile(f) {
       if (!f) return;
+      document.getElementById("clearPptxBtn").disabled = false;
       const st = document.getElementById("pptxStatus");
       st.textContent = "正在解析 PPT 幻灯片要点...";
       const form = new FormData();
@@ -402,8 +408,10 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || res.statusText);
         pptOutlineText = data.outline_text || "";
+        autoPptxKeywords = "";
         if (data.keywords && !document.getElementById("keywords").value.trim()) {
           document.getElementById("keywords").value = data.keywords;
+          autoPptxKeywords = data.keywords;
         }
         st.innerHTML = `<span style="color:var(--ok);font-weight:600;">已成功提取 ${data.slide_count} 页 PPT 要点与专业词汇</span>（将在分析时自动对照页码）。`;
       } catch (err) {
@@ -431,6 +439,18 @@
     });
     pptxDropZone.addEventListener("click", (e) => {
       if (e.target !== document.getElementById("pptxInput")) document.getElementById("pptxInput").click();
+    });
+
+    document.getElementById("clearPptxBtn").addEventListener("click", () => {
+      document.getElementById("pptxInput").value = "";
+      pptOutlineText = "";
+      if (autoPptxKeywords && document.getElementById("keywords").value === autoPptxKeywords) {
+        document.getElementById("keywords").value = "";
+      }
+      autoPptxKeywords = "";
+      document.getElementById("pptxStatus").textContent = "未上传 PPT（不上传也能直接练）。";
+      document.getElementById("clearPptxBtn").disabled = true;
+      pptxDropZone.classList.remove("drag-over");
     });
 
     function setStatus(msg) { statusBar.textContent = msg; }
