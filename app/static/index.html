@@ -148,6 +148,13 @@
     .pause-slash {
       color: var(--accent); font-weight: 800; padding: 0 3px;
     }
+    .drop-zone {
+      border: 2px dashed var(--line); border-radius: 10px; padding: 14px 12px;
+      text-align: center; cursor: pointer; transition: border-color .15s, background .15s;
+      background: #fcfbf8; margin-bottom: 8px;
+    }
+    .drop-zone.drag-over { border-color: var(--accent); background: #eef5ff; }
+    .drop-hint { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
   </style>
 </head>
 <body>
@@ -205,7 +212,10 @@
           </div>
 
           <label>上传 PPT（可选 `.pptx` · 自动提取页码与专业词汇，防听错并对比篇幅）</label>
-          <input id="pptxInput" type="file" accept=".pptx" style="margin-bottom:4px;" />
+          <div id="pptxDropZone" class="drop-zone" style="margin-bottom:6px;">
+            <input id="pptxInput" type="file" accept=".pptx" style="margin-bottom:4px;" />
+            <div class="drop-hint">拖拽 .pptx 文件到此处即可解析</div>
+          </div>
           <div id="pptxStatus" class="sub" style="margin-bottom:10px;">未上传 PPT（不上传也能直接练）。</div>
 
           <details>
@@ -220,6 +230,13 @@
         </div>
 
         <div>
+          <div style="margin-bottom:12px;">
+            <label>示范音色（男声 / 女声）</label>
+            <select id="ttsVoice">
+              <option value="female">女声（Cherry）</option>
+              <option value="male">男声（Ethan）</option>
+            </select>
+          </div>
           <label>方式 A：直接录音（浏览器麦克风）</label>
           <div id="recMeter"><span class="dot"></span><span>录音中 · <span id="recTime">0.0</span> s</span></div>
           <div>
@@ -227,8 +244,11 @@
             <button type="button" id="stopBtn" disabled>停止录音</button>
             <button type="button" id="demoBtn">载入内置 Pre 演示样例（2分20秒）</button>
           </div>
-          <label style="margin-top:8px;">方式 B：上传本地录音（支持 `.wav` / `.mp3` / `.m4a` / `.ogg`）</label>
-          <input id="fileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,audio/*" />
+          <label style="margin-top:8px;">方式 B：上传本地录音（点击选择，或直接把文件拖进来）</label>
+          <div id="dropZone" class="drop-zone">
+            <input id="fileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,audio/*" />
+            <div class="drop-hint">拖拽音频文件到此处即可载入</div>
+          </div>
           <audio id="mainPlayer" controls></audio>
           <p class="sub" id="audioHint">尚未选择音频。</p>
           <div style="margin-top:12px;">
@@ -255,6 +275,13 @@
     <!-- STEP 3 (方案 A：诊断总览 -> 分段对照改稿 & 四色批注 -> 分项打磨 -> 对比复练) -->
     <section id="step3Card" class="card hidden">
       <h2>第 3 步：PresentaCoach 实战改稿与诊断报告</h2>
+      <div style="margin-bottom:12px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <span class="sub" style="margin:0;">报告示范音色（可随时切换）：</span>
+        <select id="reportVoice" style="width:auto; margin-bottom:0;">
+          <option value="female">女声（Cherry）</option>
+          <option value="male">男声（Ethan）</option>
+        </select>
+      </div>
 
       <!-- 第 1 层：总分 + 教练直白总结 + 双维度锐评 -->
       <div class="grid-4" id="scoreGrid" style="margin-bottom:14px;"></div>
@@ -362,8 +389,7 @@
       else box.classList.add("hidden");
     });
 
-    document.getElementById("pptxInput").addEventListener("change", async (e) => {
-      const f = e.target.files[0];
+    async function handlePptxFile(f) {
       if (!f) return;
       const st = document.getElementById("pptxStatus");
       st.textContent = "正在解析 PPT 幻灯片要点...";
@@ -382,6 +408,27 @@
         pptOutlineText = "";
         st.innerHTML = `<span style="color:var(--red-ink);">PPT 解析失败：${escHtml(err.message)}</span>`;
       }
+    }
+
+    document.getElementById("pptxInput").addEventListener("change", (e) => handlePptxFile(e.target.files[0]));
+
+    const pptxDropZone = document.getElementById("pptxDropZone");
+    ["dragenter", "dragover"].forEach((evt) => {
+      pptxDropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation(); pptxDropZone.classList.add("drag-over");
+      });
+    });
+    ["dragleave", "drop"].forEach((evt) => {
+      pptxDropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation(); pptxDropZone.classList.remove("drag-over");
+      });
+    });
+    pptxDropZone.addEventListener("drop", (e) => {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handlePptxFile(f);
+    });
+    pptxDropZone.addEventListener("click", (e) => {
+      if (e.target !== document.getElementById("pptxInput")) document.getElementById("pptxInput").click();
     });
 
     function setStatus(msg) { statusBar.textContent = msg; }
@@ -482,8 +529,7 @@
       return wavBlob;
     }
 
-    document.getElementById("fileInput").addEventListener("change", async (e) => {
-      const f = e.target.files[0];
+    async function handleAudioFile(f) {
       if (!f) return;
       useDemoSample = false;
       mainPlayer.src = URL.createObjectURL(f);
@@ -507,6 +553,27 @@
         audioHint.textContent = "该音频格式暂无法在浏览器解码：" + err.message;
         setStatus("请换用 WAV / MP3 / M4A 或直接用网页录音。");
       }
+    }
+
+    document.getElementById("fileInput").addEventListener("change", (e) => handleAudioFile(e.target.files[0]));
+
+    const dropZone = document.getElementById("dropZone");
+    ["dragenter", "dragover"].forEach((evt) => {
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation(); dropZone.classList.add("drag-over");
+      });
+    });
+    ["dragleave", "drop"].forEach((evt) => {
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation(); dropZone.classList.remove("drag-over");
+      });
+    });
+    dropZone.addEventListener("drop", (e) => {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleAudioFile(f);
+    });
+    dropZone.addEventListener("click", (e) => {
+      if (e.target !== document.getElementById("fileInput")) document.getElementById("fileInput").click();
     });
 
     document.getElementById("demoBtn").addEventListener("click", () => {
@@ -617,24 +684,79 @@
       return '<span class="sub">未能定位这段原声</span>';
     }
 
-    function speakStandardFallback(text) {
+    let reportVoice = "female";
+    let generatedReportVoice = "female";
+
+    function speakStandardFallback(text, voice) {
       if (!("speechSynthesis" in window)) {
         alert("当前浏览器不支持离线语音合成，请配置云端 API Key。");
         return;
       }
       clipPlayer.pause();
       window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text.replaceAll("/", " "));
+      const u = new SpeechSynthesisUtterance(String(text || "").replaceAll("/", " ").replaceAll("**", ""));
       u.lang = "en-US";
       u.rate = 0.92;
+      const want = voice || reportVoice;
+      const enVoices = (window.speechSynthesis.getVoices() || []).filter((v) => v.lang.toLowerCase().startsWith("en"));
+      if (enVoices.length) {
+        const pick = want === "male"
+          ? enVoices.find((v) => /\bmale\b|david|mark|daniel|fred/i.test(v.name))
+          : enVoices.find((v) => /female|zira|samantha|victoria|karen|susan/i.test(v.name));
+        if (pick) u.voice = pick;
+      }
       window.speechSynthesis.speak(u);
     }
+
+    function reportTtsButton(text, label, tts) {
+      const cachedUrl = tts?.ok ? tts.url : "";
+      return `<button type="button" class="mini-btn" data-report-tts="${escHtml(text)}" data-tts-url="${escHtml(cachedUrl)}">🔊 ${label}</button>`;
+    }
+
+    async function playReportTts(btn) {
+      const voice = reportVoice;
+      if (voice === generatedReportVoice && btn.dataset.ttsUrl) {
+        playUrl(btn.dataset.ttsUrl);
+        return;
+      }
+      const clean = btn.dataset.reportTts.replaceAll("**", "").replaceAll("/", " ").replace(/\s+/g, " ").trim();
+      if (!clean) return;
+      const prevLabel = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "⏳ 生成示范音…";
+      try {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: clean, voice }),
+        });
+        const data = await res.json();
+        if (voice !== reportVoice) return;
+        if (res.ok && data?.ok && data.url) playUrl(data.url);
+        else speakStandardFallback(clean, voice);
+      } catch (err) {
+        if (voice === reportVoice) speakStandardFallback(clean, voice);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    }
+
+    document.getElementById("reportVoice").addEventListener("change", (e) => { reportVoice = e.target.value; });
+    step3Card.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-report-tts]");
+      if (button) playReportTts(button);
+    });
 
     document.getElementById("step2Btn").addEventListener("click", async () => {
       if (!currentStep1) return;
       const btn = document.getElementById("step2Btn");
       btn.disabled = true;
       setStatus("正在调用 Audio-LLM 直听原音频并生成诊断报告...");
+
+      generatedReportVoice = document.getElementById("ttsVoice").value;
+      reportVoice = generatedReportVoice;
+      document.getElementById("reportVoice").value = reportVoice;
 
       const payload = {
         audio_id: currentStep1.audio_id,
@@ -647,6 +769,7 @@
         audience: document.getElementById("audience").value.trim(),
         target_minutes: Number(document.getElementById("targetMin").value || 3.0),
         target_speed: document.getElementById("targetSpeed").value,
+        tts_voice: generatedReportVoice,
         style_goal: getSelectedStyle(),
         keywords: document.getElementById("keywords").value.trim(),
         ppt_outline: pptOutlineText,
@@ -751,29 +874,22 @@
       const el = document.getElementById("inlineInspector");
       const d = item.data;
       if (item.kind === "red") {
-        const ttsBtn = (d.tts && d.tts.ok)
-          ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听标准发音 (TTS)</button>`
-          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${(d.word || "").replace(/'/g, "\\'")}')">🔊 听标准发音 (本地)</button>`;
         el.innerHTML = `
           <div><span class="word-red">${escHtml(d.word)}</span> <span class="sub">[${d.start_s}s – ${d.end_s}s] 发音可疑</span></div>
           <div style="margin-top:6px;"><strong>问题：</strong>${escHtml(d.issue)}</div>
           <div class="sub"><strong>建议：</strong>${escHtml(d.tip)}</div>
           <div style="margin-top:6px;">
             <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 听我刚才原声</button>
-            ${ttsBtn}
+            ${reportTtsButton(d.word, "听标准发音", d.tts)}
           </div>`;
       } else if (item.kind === "yellow") {
-        const textToRead = (d.suggested_break || d.phrase || "").replace(/'/g, "\\'");
-        const ttsBtn = (d.tts && d.tts.ok)
-          ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听示范断句</button>`
-          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${textToRead}')">🔊 听示范断句 (本地)</button>`;
         el.innerHTML = `
           <div><strong>🟨 断句与停顿建议</strong> ${d.orig_slice_url ? `<span class="sub">[${d.start_s}s – ${d.end_s}s]</span>` : ""}</div>
           <div style="margin-top:6px;"><strong>建议断句：</strong>${escHtml(d.suggested_break || d.phrase)}</div>
           <div class="sub">${escHtml(d.issue)}</div>
           <div style="margin-top:6px;">
             ${deliveryPlaybackButton(d)}
-            ${ttsBtn}
+            ${reportTtsButton(d.suggested_break || d.phrase, "听示范断句", d.tts)}
           </div>`;
       } else if (item.kind === "blue") {
         el.innerHTML = `<div><strong>🟦 内容逻辑建议：</strong>${escHtml(d.note || d.issue || "")}</div>`;
@@ -854,16 +970,16 @@
         const res = await fetch("/api/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, voice: reportVoice }),
         });
         const data = await res.json();
         if (data && data.ok && data.url) {
           playUrl(data.url);
         } else {
-          speakStandardFallback(text.replaceAll("**", ""));
+          speakStandardFallback(text, reportVoice);
         }
       } catch (err) {
-        speakStandardFallback(text.replaceAll("**", ""));
+        speakStandardFallback(text, reportVoice);
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = "🔊 听这一段示范"; }
       }
@@ -924,16 +1040,13 @@
       // Pronunciation red words
       const pronEl = document.getElementById("pronFlags");
       pronEl.innerHTML = (r.pronunciation_flags || []).map((p) => {
-        const ttsBtn = (p.tts && p.tts.ok)
-          ? `<button type="button" class="mini-btn" onclick="playUrl('${p.tts.url}')">🔊 听标准发音 (TTS)</button>`
-          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${(p.word || "").replace(/'/g, "\\'")}')">🔊 听标准发音 (本地试听)</button>`;
         return `<div class="seg-box">
           <span class="word-red">${escHtml(p.word)}</span> <span class="sub">[${p.start_s}s – ${p.end_s}s]</span>
           <div style="margin-top:4px;">${escHtml(p.issue)}</div>
           <div class="sub">建议：${escHtml(p.tip)}</div>
           <div>
             <button type="button" class="mini-btn" onclick="playUrl('${p.orig_slice_url}')">🎙️ 听我原声</button>
-            ${ttsBtn}
+            ${reportTtsButton(p.word, "听标准发音", p.tts)}
           </div>
         </div>`;
       }).join("") || "<p class='sub'>暂未发现明显发音可疑词。</p>";
@@ -941,15 +1054,11 @@
       // Delivery yellow flags
       const delEl = document.getElementById("deliveryFlags");
       delEl.innerHTML = (r.delivery_flags || []).map((d) => {
-        const textToRead = (d.suggested_break || d.phrase || "").replaceAll("**", "").replace(/'/g, "\\'");
-        const ttsBtn = (d.tts && d.tts.ok)
-          ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听示范断句</button>`
-          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${textToRead}')">🔊 听示范断句 (本地)</button>`;
         return `<div class="phrase-yellow">
           <div><strong>建议重音与断句：</strong>${formatSpokenMarkup(d.suggested_break || d.phrase)}</div>
           <div class="sub">${d.orig_slice_url ? `[${d.start_s}s – ${d.end_s}s] ` : ""}${escHtml(d.issue)}</div>
           ${deliveryPlaybackButton(d)}
-          ${ttsBtn}
+          ${reportTtsButton(d.suggested_break || d.phrase, "听示范断句", d.tts)}
         </div>`;
       }).join("") || "<p class='sub'>断句与节奏良好。</p>";
 

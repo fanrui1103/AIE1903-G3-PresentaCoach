@@ -501,6 +501,7 @@ def step2_analyze_with_audio_llm(
         "4. For `word` in pronunciation_flags and `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the UI can highlight it.\n"
         "5. For each delivery flag, use one complete sentence or clause for `phrase`. Copy the same text into `suggested_break`, adding only `/` for pauses and `**` around words to stress. Put any rewritten wording in `script_sections`, using the same pause and stress marks. Break a complete speech into 3 to 5 logical presentation stages in `script_sections`.\n"
         "6. STRICT JSON VALIDITY: Never put unescaped ASCII double quotes (\") inside any JSON string value (always escape as \\\" or use single quotes ').\n\n"
+        "7. Cover the most useful observations in each area and give a concrete practice action. The number of flags should reflect the available evidence. For short samples, comment only on what was recorded, and leave a list empty when there is no clear issue.\n\n"
         f"Topic: {topic or 'Auto-detect from speech (user left blank)'}\n"
         f"Audience: {audience or 'Professor & classmates'}\n"
         f"Target duration: {target_minutes} min | Target speaking speed: {target_speed}\n"
@@ -561,7 +562,7 @@ def step2_analyze_with_audio_llm(
                 ],
             }
         ],
-        "temperature": 0.2,
+        "temperature": 0.1,
         "response_format": {"type": "json_object"},
     }
     headers = {
@@ -610,17 +611,23 @@ def step2_analyze_with_audio_llm(
     return parsed
 
 
-def synthesize_tts_clip(text: str, prefix: str = "word") -> dict:
+TTS_VOICE_MAP = {"female": "Cherry", "male": "Ethan"}
+
+
+def synthesize_tts_clip(text: str, prefix: str = "word", voice: str = "female") -> dict:
     """
     Generate a standard pronunciation audio clip via DashScope TTS API.
-    Caches by text hash so repeated words do not cost extra API credits.
+    `voice` selects the demo speaker ("female" / "male"). Caches by voice +
+    text hash so repeated words do not cost extra API credits and the two
+    voices never collide in the cache.
     """
     clean_text = " ".join((text or "").replace("/", " ").replace("**", "").replace("__", "").split())
     if not clean_text:
         return {"ok": False, "url": "", "note": "empty text"}
+    voice_name = TTS_VOICE_MAP.get(str(voice or "female"), TTS_VOICE_MAP["female"])
 
     TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.md5(clean_text.encode("utf-8")).hexdigest()[:12]
+    digest = hashlib.md5(f"{voice_name}:{clean_text}".encode("utf-8")).hexdigest()[:12]
     out_wav = TTS_CACHE_DIR / f"{prefix}_{digest}.wav"
     out_mp3 = TTS_CACHE_DIR / f"{prefix}_{digest}.mp3"
     if out_wav.is_file():
@@ -645,7 +652,7 @@ def synthesize_tts_clip(text: str, prefix: str = "word") -> dict:
     }
     payload = {
         "model": models["tts"],
-        "input": {"text": clean_text, "voice": "Cherry", "language_type": "English"},
+        "input": {"text": clean_text, "voice": voice_name, "language_type": "English"},
     }
     try:
         resp = requests.post(tts_url, headers=headers, json=payload, timeout=45)

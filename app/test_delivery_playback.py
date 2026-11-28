@@ -50,7 +50,9 @@ class DeliveryPlaybackTest(unittest.TestCase):
                 patch.object(server, "step2_analyze_with_audio_llm",
                              side_effect=lambda **_: {"delivery_flags": [dict(flag) for flag in flags]}),
                 patch.object(server, "transcribe_playback_clip", side_effect=recognize),
-                patch.object(server, "synthesize_tts_clip", side_effect=lambda text, **_: {"text": text}),
+                patch.object(server, "synthesize_tts_clip", side_effect=lambda text, **options: {
+                    "text": text, "voice": options["voice"],
+                }),
                 server.PresentaCoachServer(("127.0.0.1", 0), server.Handler) as httpd,
             ):
                 with self.assertRaises(OSError):
@@ -69,14 +71,17 @@ class DeliveryPlaybackTest(unittest.TestCase):
                     reference = response.json()["delivery_flags"][0]
                     self.assertTrue(reference["orig_slice_url"])
                     self.assertFalse(reference["orig_clip_verified"])
+                    self.assertEqual(reference["tts"]["voice"], "female")
                     self.assertEqual(actual_wavs, [])
 
                     payload["verify_delivery_audio"] = True
+                    payload["tts_voice"] = "male"
                     response = requests.post(base + "/api/step2_analyze", json=payload, timeout=5)
                     response.raise_for_status()
                     matched, mismatched, corrected, unknown = response.json()["delivery_flags"]
                     self.assertEqual(len(actual_wavs), 3)
                     self.assertEqual(matched["tts"]["text"], demo)
+                    self.assertEqual(matched["tts"]["voice"], "male")
                     self.assertTrue(matched["orig_clip_verified"])
                     self.assertTrue(mismatched["orig_slice_url"])
                     self.assertFalse(mismatched["orig_clip_verified"])
@@ -89,6 +94,9 @@ class DeliveryPlaybackTest(unittest.TestCase):
                     replay = requests.get(base + matched["orig_slice_url"], timeout=5)
                     replay.raise_for_status()
                     self.assertEqual(replay.content, actual_wavs[0])
+                    switched = requests.post(base + "/api/tts", json={"text": demo, "voice": "female"}, timeout=5)
+                    switched.raise_for_status()
+                    self.assertEqual(switched.json(), {"text": demo, "voice": "female"})
                     samples, rate = sf.read(io.BytesIO(replay.content))
                     self.assertEqual(rate, sample_rate)
                     self.assertAlmostEqual(np.count_nonzero(samples > 0.1) / rate, 3.0)
