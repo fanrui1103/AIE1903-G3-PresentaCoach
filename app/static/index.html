@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PresentaCoach · 声演教练</title>
+  <style>
+    :root {
+      --bg: #f5f3ee;
+      --card: #ffffff;
+      --ink: #1e242b;
+      --muted: #5d6672;
+      --line: #dcd6ca;
+      --accent: #1d4e89;
+      --ok: #1b7a4e;
+      --warn-bg: #fff8dc;
+      --warn-line: #e0b422;
+      --red-bg: #fdecea;
+      --red-ink: #b42318;
+      --blue-bg: #eef5ff;
+      --blue-ink: #175cd3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+    }
+    main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+    header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+    h1 { margin: 0; font-size: 1.75rem; letter-spacing: -0.02em; }
+    .sub { margin: 4px 0 0; color: var(--muted); font-size: 0.94rem; }
+    .badge {
+      padding: 6px 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 600;
+      border: 1px solid var(--line); background: var(--card);
+    }
+    .badge.ok { background: #e8f7ef; color: var(--ok); border-color: #9dd8ba; }
+    .badge.demo { background: var(--warn-bg); color: #8a5a00; border-color: var(--warn-line); }
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+      padding: 18px 20px; margin-bottom: 18px;
+    }
+    h2 { margin: 0 0 12px; font-size: 1.12rem; color: var(--accent); }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    @media (max-width: 820px) {
+      .grid-2, .grid-4 { grid-template-columns: 1fr; }
+    }
+    label { display: block; font-size: 0.88rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    input[type="text"], input[type="number"], select, textarea {
+      width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
+      font: inherit; background: #fcfbf9; margin-bottom: 10px;
+    }
+    button {
+      font: inherit; cursor: pointer; padding: 8px 14px; border-radius: 6px;
+      border: 1px solid var(--ink); background: #fff; margin: 0 8px 8px 0;
+    }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+    button.good { background: var(--ok); color: #fff; border-color: var(--ok); font-weight: 600; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    audio { width: 100%; margin-top: 8px; }
+    #recMeter {
+      display: none; align-items: center; gap: 8px; padding: 8px 12px;
+      background: var(--red-bg); border: 1px solid var(--red-ink); color: var(--red-ink);
+      border-radius: 6px; font-weight: 700; margin-bottom: 10px;
+    }
+    #recMeter.on { display: flex; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red-ink); animation: pulse 1s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.25;} }
+    #statusBar { font-weight: 600; color: var(--accent); margin: 10px 0 16px; min-height: 1.4em; }
+    .seg-box {
+      padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px;
+    }
+    .seg-box.uncertain { background: var(--warn-bg); border-color: var(--warn-line); }
+    .cand-btn { font-size: 0.86rem; padding: 5px 10px; background: #fff; border-color: var(--warn-line); }
+    .score-pill {
+      background: #faf8f4; border: 1px solid var(--line); border-radius: 8px; padding: 12px; text-align: center;
+    }
+    .score-pill .num { font-size: 1.7rem; font-weight: 700; color: var(--accent); }
+    .score-pill .lbl { font-size: 0.85rem; color: var(--muted); }
+    .word-red {
+      background: var(--red-bg); color: var(--red-ink); border-bottom: 2px solid var(--red-ink);
+      padding: 1px 5px; border-radius: 4px; cursor: pointer; font-weight: 600; display: inline-block; margin: 2px;
+    }
+    .phrase-yellow {
+      background: var(--warn-bg); border-left: 3px solid var(--warn-line);
+      padding: 8px 10px; border-radius: 4px; margin-bottom: 8px;
+    }
+    .note-blue {
+      background: var(--blue-bg); border-left: 3px solid var(--blue-ink);
+      padding: 8px 10px; border-radius: 4px; margin-bottom: 8px;
+    }
+    .mini-btn { font-size: 0.82rem; padding: 4px 10px; margin: 4px 6px 0 0; }
+    .hidden { display: none; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>PresentaCoach · 声演教练</h1>
+        <p class="sub">AIE1903 Group 3 · ASR + Audio-LLM 直听分析 + TTS 标准音闭环</p>
+      </div>
+      <div id="apiBadge" class="badge">正在检查服务状态…</div>
+    </header>
+
+    <!-- STEP 1 -->
+    <section class="card">
+      <h2>第 1 步：输入演讲信息与练习录音</h2>
+      <div class="grid-2">
+        <div>
+          <label>演讲主题</label>
+          <input id="topic" type="text" value="AIE1903 Speech Coaching System" />
+          <div class="grid-2">
+            <div>
+              <label>目标时长（分钟）</label>
+              <input id="targetMin" type="number" step="0.5" value="3.0" />
+            </div>
+            <div>
+              <label>目标听众</label>
+              <input id="audience" type="text" value="Professor & classmates" />
+            </div>
+          </div>
+          <label>表达风格目标</label>
+          <select id="styleGoal">
+            <option value="学术汇报：清晰、有逻辑、有重点">学术汇报：清晰、有逻辑、有重点</option>
+            <option value="比赛路演：简洁、自然、有感染力">比赛路演：简洁、自然、有感染力</option>
+          </select>
+          <label>可选：PPT 关键词或参考提纲（减少专有名词听错）</label>
+          <textarea id="keywords" rows="2" placeholder="例如：Audio-LLM, Qwen3-Omni, mean-pooling, latency"></textarea>
+        </div>
+
+        <div>
+          <label>方式 A：直接录音（浏览器麦克风）</label>
+          <div id="recMeter"><span class="dot"></span><span>录音中 · <span id="recTime">0.0</span> s</span></div>
+          <div>
+            <button type="button" id="recBtn">开始录音</button>
+            <button type="button" id="stopBtn" disabled>停止录音</button>
+            <button type="button" id="demoBtn">载入内置英文样例</button>
+          </div>
+          <label style="margin-top:8px;">方式 B：上传本地 WAV 音频</label>
+          <input id="fileInput" type="file" accept=".wav,audio/wav" />
+          <audio id="mainPlayer" controls></audio>
+          <p class="sub" id="audioHint">尚未选择音频。</p>
+          <div style="margin-top:12px;">
+            <button type="button" class="primary" id="step1Btn" disabled>开始第 1 步：转写与声学体检</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="statusBar">就绪。</div>
+
+    <!-- STEP 2 -->
+    <section id="step2Card" class="card hidden">
+      <h2>第 2 步：核对语音转写与语义存疑句子（防 AI 猜错原意）</h2>
+      <p class="sub">先确认黄色存疑句你想表达的意思（也可直接编辑全文），再让 Audio-LLM 听原音频做全面诊断。</p>
+      <div id="acousticsPreview" class="note-blue"></div>
+      <div id="segmentsContainer"></div>
+      <label style="margin-top:10px;">确认后的逐字稿（可直接修改）：</label>
+      <textarea id="confirmedText" rows="4"></textarea>
+      <button type="button" class="good" id="step2Btn">确认无误，生成诊断报告与标准发音</button>
+    </section>
+
+    <!-- STEP 3 -->
+    <section id="step3Card" class="card hidden">
+      <h2>第 3 步：PresentaCoach 双维度诊断报告</h2>
+
+      <div class="grid-4" id="scoreGrid" style="margin-bottom:16px;"></div>
+
+      <div id="topPriorities" class="note-blue" style="margin-bottom:16px;"></div>
+
+      <div class="grid-2">
+        <div>
+          <h3>带批注原稿 & 标准音对比</h3>
+          <p class="sub">红色单词：点击可对比「我的原声」与「标准 TTS 发音」</p>
+          <div id="pronFlags"></div>
+
+          <h3 style="margin-top:16px;">断句与停顿提示（黄色批注）</h3>
+          <div id="deliveryFlags"></div>
+
+          <h3 style="margin-top:16px;">润色参考稿</h3>
+          <div id="polishedBox" class="seg-box" style="background:#f9fbfd;"></div>
+        </div>
+
+        <div>
+          <h3>声学实测数据（VAD 停顿 + F0 音高）</h3>
+          <div id="acousticDetail" class="seg-box"></div>
+
+          <h3 style="margin-top:16px;">内容与逻辑锐评</h3>
+          <div id="critiqueContent" class="note-blue"></div>
+
+          <h3 style="margin-top:16px;">Pre 表现锐评</h3>
+          <div id="critiqueDelivery" class="phrase-yellow"></div>
+
+          <h3 style="margin-top:16px;">结构与语法修改明细</h3>
+          <div id="structureList"></div>
+          <div id="grammarTable"></div>
+        </div>
+      </div>
+    </section>
+
+    <audio id="clipPlayer" class="hidden"></audio>
+  </main>
+
+  <script>
+    const apiBadge = document.getElementById("apiBadge");
+    const statusBar = document.getElementById("statusBar");
+    const mainPlayer = document.getElementById("mainPlayer");
+    const clipPlayer = document.getElementById("clipPlayer");
+    const audioHint = document.getElementById("audioHint");
+    const step1Btn = document.getElementById("step1Btn");
+    const step2Card = document.getElementById("step2Card");
+    const step3Card = document.getElementById("step3Card");
+
+    let currentBlob = null;
+    let useDemoSample = false;
+    let currentStep1 = null;
+    let userCorrections = [];
+    let recState = null;
+    let recTimer = null;
+
+    function setStatus(msg) { statusBar.textContent = msg; }
+
+    async function loadStatus() {
+      const res = await fetch("/api/status");
+      const data = await res.json();
+      if (data.api_ready) {
+        apiBadge.textContent = `云端 API 已就绪 (${data.models.audio_llm})`;
+        apiBadge.className = "badge ok";
+      } else {
+        apiBadge.textContent = "本地声学实测 + 离线演示模式（未配置 .env Key）";
+        apiBadge.className = "badge demo";
+      }
+    }
+    loadStatus();
+
+    // Browser WAV recorder (same reliable approach as midterm lid_project)
+    function encodeWav(float32, sampleRate) {
+      const n = float32.length;
+      const buf = new ArrayBuffer(44 + n * 2);
+      const view = new DataView(buf);
+      const write = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+      write(0, "RIFF"); view.setUint32(4, 36 + n * 2, true); write(8, "WAVE");
+      write(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true); write(36, "data"); view.setUint32(40, n * 2, true);
+      let p = 44;
+      for (let i = 0; i < n; i++, p += 2) {
+        const s = Math.max(-1, Math.min(1, float32[i]));
+        view.setInt16(p, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      }
+      return new Blob([buf], { type: "audio/wav" });
+    }
+
+    document.getElementById("recBtn").addEventListener("click", async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = ctx.createMediaStreamSource(stream);
+        const proc = ctx.createScriptProcessor(4096, 1, 1);
+        const chunks = [];
+        proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+        src.connect(proc); proc.connect(ctx.destination);
+        recState = { stream, ctx, src, proc, chunks, t0: Date.now() };
+        document.getElementById("recMeter").classList.add("on");
+        recTimer = setInterval(() => {
+          document.getElementById("recTime").textContent = ((Date.now() - recState.t0) / 1000).toFixed(1);
+        }, 100);
+        document.getElementById("recBtn").disabled = true;
+        document.getElementById("stopBtn").disabled = false;
+        setStatus("正在录音...");
+      } catch (err) {
+        setStatus("无法打开麦克风：" + err.message);
+      }
+    });
+
+    document.getElementById("stopBtn").addEventListener("click", async () => {
+      if (!recState) return;
+      clearInterval(recTimer);
+      document.getElementById("recMeter").classList.remove("on");
+      recState.proc.disconnect(); recState.src.disconnect();
+      recState.stream.getTracks().forEach(t => t.stop());
+      const total = recState.chunks.reduce((a, c) => a + c.length, 0);
+      const merged = new Float32Array(total);
+      let off = 0;
+      for (const c of recState.chunks) { merged.set(c, off); off += c.length; }
+      const blob = encodeWav(merged, recState.ctx.sampleRate);
+      await recState.ctx.close();
+      recState = null;
+
+      currentBlob = blob;
+      useDemoSample = false;
+      mainPlayer.src = URL.createObjectURL(blob);
+      audioHint.textContent = "已录好本地音频，点击下方开始第 1 步。";
+      document.getElementById("recBtn").disabled = false;
+      document.getElementById("stopBtn").disabled = true;
+      step1Btn.disabled = false;
+      setStatus("录音完成，可开始分析。");
+    });
+
+    document.getElementById("fileInput").addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      currentBlob = f;
+      useDemoSample = false;
+      mainPlayer.src = URL.createObjectURL(f);
+      audioHint.textContent = "已载入文件：" + f.name;
+      step1Btn.disabled = false;
+      setStatus("音频已载入。");
+    });
+
+    document.getElementById("demoBtn").addEventListener("click", () => {
+      useDemoSample = true;
+      currentBlob = null;
+      mainPlayer.src = "/sample-audio/eng_demo";
+      audioHint.textContent = "已载入内置英文测试录音（LibriSpeech 实测语音）。";
+      step1Btn.disabled = false;
+      setStatus("已载入演示样例，可点击开始第 1 步。");
+    });
+
+    step1Btn.addEventListener("click", async () => {
+      step1Btn.disabled = true;
+      step2Card.classList.add("hidden");
+      step3Card.classList.add("hidden");
+      setStatus("正在进行本地声学体检 + ASR 转写，请稍候...");
+
+      const form = new FormData();
+      form.append("topic", document.getElementById("topic").value);
+      form.append("target_minutes", document.getElementById("targetMin").value);
+      form.append("keywords", document.getElementById("keywords").value);
+      if (useDemoSample) {
+        form.append("sample_key", "eng_demo");
+      } else if (currentBlob) {
+        form.append("audio", currentBlob, currentBlob.name || "rehearsal.wav");
+      }
+
+      try {
+        const res = await fetch("/api/step1_transcribe", { method: "POST", body: form });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || res.statusText);
+        currentStep1 = data;
+        userCorrections = [];
+        renderStep2(data);
+        setStatus("第 1 步完成，请核对黄色存疑句后继续。");
+      } catch (err) {
+        setStatus("第 1 步出错：" + err.message);
+      } finally {
+        step1Btn.disabled = false;
+      }
+    });
+
+    function renderStep2(data) {
+      const ac = data.acoustics;
+      document.getElementById("acousticsPreview").innerHTML =
+        `<strong>本地声学体检结果（真实计算）：</strong>时长 ${ac.duration_s}s · 有效语音占比 ${Math.round(ac.speech_ratio*100)}% · ` +
+        `长停顿（≥1.2s）${ac.long_pause_count} 处 · F0 均值/起伏：${ac.f0_mean_hz ?? "—"} / ${ac.f0_std_hz ?? "—"} Hz` +
+        `<br><span class="sub">模型来源：${data.asr.model_used}</span>`;
+
+      const container = document.getElementById("segmentsContainer");
+      container.innerHTML = "";
+      const segs = data.asr.segments || [];
+      segs.forEach((seg, idx) => {
+        const div = document.createElement("div");
+        div.className = "seg-box" + (seg.uncertain ? " uncertain" : "");
+        let html = `<div><strong>[${seg.start_s}s – ${seg.end_s}s]</strong> ${seg.text}</div>`;
+        if (seg.uncertain) {
+          html += `<div class="sub" style="margin-top:4px;">存疑原因：${seg.reason || "识别置信度偏低"}</div>`;
+          html += `<div style="margin-top:6px;">`;
+          (seg.candidates || []).forEach((cand) => {
+            html += `<button type="button" class="cand-btn" data-idx="${idx}" data-cand="${cand.replace(/"/g, '&quot;')}">采用：${cand}</button>`;
+          });
+          html += `</div>`;
+        }
+        div.innerHTML = html;
+        container.appendChild(div);
+      });
+
+      document.getElementById("confirmedText").value = data.asr.raw_transcript || "";
+      container.querySelectorAll(".cand-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.getAttribute("data-idx"));
+          const cand = btn.getAttribute("data-cand");
+          const origSeg = segs[idx];
+          userCorrections.push({ from: origSeg.text, to: cand });
+          segs[idx].text = cand;
+          segs[idx].uncertain = false;
+          document.getElementById("confirmedText").value = segs.map(s => s.text).join(" ");
+          renderStep2(data);
+        });
+      });
+
+      step2Card.classList.remove("hidden");
+      step2Card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function playUrl(url) {
+      clipPlayer.src = url;
+      clipPlayer.play().catch(() => {});
+    }
+
+    function speakStandardFallback(text) {
+      if (!("speechSynthesis" in window)) {
+        alert("当前浏览器不支持离线语音合成，请配置云端 API Key。");
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text.replaceAll("/", " "));
+      u.lang = "en-US";
+      u.rate = 0.92;
+      window.speechSynthesis.speak(u);
+    }
+
+    document.getElementById("step2Btn").addEventListener("click", async () => {
+      if (!currentStep1) return;
+      const btn = document.getElementById("step2Btn");
+      btn.disabled = true;
+      setStatus("正在调用 Audio-LLM 直听原音频并生成诊断报告...");
+
+      const payload = {
+        audio_id: currentStep1.audio_id,
+        raw_transcript: currentStep1.asr.raw_transcript,
+        confirmed_transcript: document.getElementById("confirmedText").value,
+        user_corrections: userCorrections,
+        topic: document.getElementById("topic").value,
+        audience: document.getElementById("audience").value,
+        target_minutes: Number(document.getElementById("targetMin").value || 3.0),
+        style_goal: document.getElementById("styleGoal").value,
+        keywords: document.getElementById("keywords").value,
+      };
+
+      try {
+        const res = await fetch("/api/step2_analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const report = await res.json();
+        if (!res.ok) throw new Error(report.error || res.statusText);
+        renderStep3(report);
+        setStatus("诊断报告已生成！");
+      } catch (err) {
+        setStatus("生成报告出错：" + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    function renderStep3(r) {
+      const sc = r.scores || {};
+      document.getElementById("scoreGrid").innerHTML = `
+        <div class="score-pill"><div class="num">${sc.clarity_score ?? "—"}</div><div class="lbl">发音清晰度</div></div>
+        <div class="score-pill"><div class="num">${sc.grammar_score ?? "—"}</div><div class="lbl">语法正确度</div></div>
+        <div class="score-pill"><div class="num">${sc.fluency_score ?? "—"}</div><div class="lbl">流利度与表现</div></div>
+        <div class="score-pill"><div class="num">${sc.structure_score ?? "—"}</div><div class="lbl">内容与结构</div></div>
+      `;
+
+      const sum = r.summary || {};
+      const pri = (sum.top_two_priorities || []).map(x => `<li>${x}</li>`).join("");
+      document.getElementById("topPriorities").innerHTML =
+        `<strong>本次最值得改的两件事（模型：${r.model_used || ""}）：</strong><ol style="margin:6px 0 4px;">${pri}</ol>` +
+        `<div class="sub">${sum.overall_note || ""}</div>`;
+
+      // Pronunciation red words
+      const pronEl = document.getElementById("pronFlags");
+      pronEl.innerHTML = (r.pronunciation_flags || []).map((p, i) => {
+        const ttsBtn = (p.tts && p.tts.ok)
+          ? `<button type="button" class="mini-btn" onclick="playUrl('${p.tts.url}')">🔊 听标准发音 (TTS)</button>`
+          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${(p.word || "").replace(/'/g, "\\'")}')">🔊 听标准发音 (本地试听)</button>`;
+        return `<div class="seg-box">
+          <span class="word-red">${p.word}</span> <span class="sub">[${p.start_s}s – ${p.end_s}s]</span>
+          <div style="margin-top:4px;">${p.issue}</div>
+          <div class="sub">建议：${p.tip}</div>
+          <div>
+            <button type="button" class="mini-btn" onclick="playUrl('${p.orig_slice_url}')">🎙️ 听我原声</button>
+            ${ttsBtn}
+          </div>
+        </div>`;
+      }).join("") || "<p class='sub'>暂未发现明显发音可疑词。</p>";
+
+      // Delivery yellow flags
+      const delEl = document.getElementById("deliveryFlags");
+      delEl.innerHTML = (r.delivery_flags || []).map((d) => {
+        const textToRead = (d.suggested_break || d.phrase || "").replace(/'/g, "\\'");
+        const ttsBtn = (d.tts && d.tts.ok)
+          ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听示范断句</button>`
+          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${textToRead}')">🔊 听示范断句 (本地)</button>`;
+        return `<div class="phrase-yellow">
+          <div><strong>建议断句：</strong>${d.suggested_break || d.phrase}</div>
+          <div class="sub">[${d.start_s}s – ${d.end_s}s] ${d.issue}</div>
+          <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 回听这段原声</button>
+          ${ttsBtn}
+        </div>`;
+      }).join("") || "<p class='sub'>断句与节奏良好。</p>";
+
+      document.getElementById("polishedBox").textContent = r.polished_script || "";
+
+      const ac = r.acoustics || {};
+      const pauseText = (ac.pauses || []).map(p => `${p.start_s}s–${p.end_s}s (${p.duration_s}s)`).join("；") || "无明显卡顿";
+      document.getElementById("acousticDetail").innerHTML =
+        `<div>总时长：<strong>${ac.duration_s}s</strong> | 有效发声：<strong>${ac.speech_s}s</strong> (${Math.round((ac.speech_ratio||0)*100)}%)</div>` +
+        `<div>F0 音高均值：<strong>${ac.f0_mean_hz ?? "—"} Hz</strong> | 起伏标准差：<strong>${ac.f0_std_hz ?? "—"} Hz</strong></div>` +
+        `<div class="sub" style="margin-top:4px;">${ac.tone_note || ""}</div>` +
+        `<div class="sub" style="margin-top:4px;">检出停顿（≥0.55s）：${pauseText}</div>`;
+
+      document.getElementById("critiqueContent").innerHTML = `<strong>内容逻辑锐评：</strong><br>${r.critique_content || ""}`;
+      document.getElementById("critiqueDelivery").innerHTML = `<strong>Pre 表现锐评：</strong><br>${r.critique_delivery || ""}`;
+
+      document.getElementById("structureList").innerHTML =
+        "<ul>" + (r.structure_feedback || []).map(s => `<li>${s}</li>`).join("") + "</ul>";
+
+      const gRows = (r.grammar_notes || []).map(g =>
+        `<tr><td>${g.original}</td><td><strong>${g.revised}</strong></td><td>${g.reason}</td></tr>`
+      ).join("");
+      document.getElementById("grammarTable").innerHTML = gRows
+        ? `<table><tr><th>原句</th><th>修改建议</th><th>理由</th></tr>${gRows}</table>`
+        : "";
+
+      step3Card.classList.remove("hidden");
+      step3Card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  </script>
+</body>
+</html>

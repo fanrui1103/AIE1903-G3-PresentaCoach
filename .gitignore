@@ -1,0 +1,8 @@
+# 绝对不要把 API 密钥和本地缓存/录音上传到 GitHub！
+.env
+app/recordings/
+app/cache/
+__pycache__/
+*.pyc
+~$*.docx
+*.tmp

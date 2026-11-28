@@ -1,0 +1,285 @@
+"""Local HTTP server for PresentaCoach (AIE1903 Group 3 Final Project)."""
+import cgi
+import json
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import soundfile as sf
+
+from acoustic_metrics import analyze_acoustics, load_mono_16k, slice_wav_bytes
+from cloud_clients import (
+    step1_transcribe_and_check,
+    step2_analyze_with_audio_llm,
+    synthesize_tts_clip,
+)
+from config import (
+    HOST,
+    MIDTERM_ENG_SAMPLE,
+    PORT,
+    RECORDINGS_DIR,
+    STATIC_DIR,
+    TTS_CACHE_DIR,
+    ensure_dirs,
+    get_api_key,
+    get_model_names,
+)
+
+
+def _safe_name(name: str, default: str = "rehearsal.wav") -> str:
+    base = Path(name or "").name
+    if not base.lower().endswith(".wav"):
+        base = base + ".wav"
+    keep = "".join(ch for ch in base if ch.isalnum() or ch in ("-", "_", "."))
+    if not keep.endswith(".wav") or keep == ".wav":
+        keep = default
+    return keep
+
+
+def _resolve_audio_path(audio_id: str) -> Path | None:
+    if audio_id == "__midterm_eng__":
+        return MIDTERM_ENG_SAMPLE if MIDTERM_ENG_SAMPLE.is_file() else None
+    safe = _safe_name(audio_id, "")
+    if not safe:
+        return None
+    p = RECORDINGS_DIR / safe
+    if p.parent == RECORDINGS_DIR and p.is_file():
+        return p
+    return None
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt: str, *args) -> None:
+        print(self.address_string(), fmt % args, flush=True)
+
+    def _send(self, code: int, body: bytes, ctype: str) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, code: int, obj: dict) -> None:
+        raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self._send(code, raw, "application/json; charset=utf-8")
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path in ("/", "/index.html"):
+            html_path = STATIC_DIR / "index.html"
+            self._send(200, html_path.read_bytes(), "text/html; charset=utf-8")
+            return
+
+        if path == "/api/status":
+            files = sorted(
+                [p.name for p in RECORDINGS_DIR.glob("*.wav") if p.is_file()],
+                reverse=True,
+            )[:20]
+            self._json(
+                200,
+                {
+                    "api_ready": bool(get_api_key()),
+                    "models": get_model_names(),
+                    "has_demo_sample": MIDTERM_ENG_SAMPLE.is_file(),
+                    "recordings": files,
+                },
+            )
+            return
+
+        if path == "/sample-audio/eng_demo":
+            if not MIDTERM_ENG_SAMPLE.is_file():
+                self._json(404, {"error": "demo sample not found"})
+                return
+            self._send(200, MIDTERM_ENG_SAMPLE.read_bytes(), "audio/wav")
+            return
+
+        if path.startswith("/recording-audio/"):
+            audio_id = path.rsplit("/", 1)[-1]
+            wav_path = _resolve_audio_path(audio_id)
+            if wav_path is None:
+                self._json(404, {"error": "recording not found"})
+                return
+            self._send(200, wav_path.read_bytes(), "audio/wav")
+            return
+
+        if path == "/slice-audio":
+            qs = parse_qs(parsed.query)
+            audio_id = (qs.get("file") or [""])[0]
+            wav_path = _resolve_audio_path(audio_id)
+            if wav_path is None:
+                self._json(404, {"error": "audio not found"})
+                return
+            try:
+                start_s = float((qs.get("start") or ["0"])[0])
+                end_s = float((qs.get("end") or ["1"])[0])
+                seg = slice_wav_bytes(wav_path, start_s, end_s)
+            except Exception as exc:
+                self._json(400, {"error": str(exc)})
+                return
+            self._send(200, seg, "audio/wav")
+            return
+
+        if path.startswith("/tts-audio/"):
+            fname = Path(path.rsplit("/", 1)[-1]).name
+            p = TTS_CACHE_DIR / fname
+            if p.parent != TTS_CACHE_DIR or not p.is_file():
+                self._json(404, {"error": "tts clip not found"})
+                return
+            ctype = "audio/mpeg" if fname.endswith(".mp3") else "audio/wav"
+            self._send(200, p.read_bytes(), ctype)
+            return
+
+        self._json(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        path = urlparse(self.path).path
+
+        if path == "/api/step1_transcribe":
+            env = {
+                "REQUEST_METHOD": "POST",
+                "CONTENT_TYPE": self.headers.get("Content-Type", ""),
+                "CONTENT_LENGTH": self.headers.get("Content-Length", "0"),
+            }
+            form = cgi.FieldStorage(fp=self.rfile, headers=self.headers, environ=env)
+            topic = str(form.getfirst("topic") or "")
+            target_minutes = float(form.getfirst("target_minutes") or 5.0)
+            keywords = str(form.getfirst("keywords") or "")
+            sample_key = str(form.getfirst("sample_key") or "")
+
+            if sample_key == "eng_demo":
+                if not MIDTERM_ENG_SAMPLE.is_file():
+                    self._json(404, {"error": "demo sample missing"})
+                    return
+                audio_id = "__midterm_eng__"
+                wav_path = MIDTERM_ENG_SAMPLE
+            else:
+                if "audio" not in form:
+                    self._json(400, {"error": "missing audio file"})
+                    return
+                item = form["audio"]
+                raw = item.file.read()
+                if not raw:
+                    self._json(400, {"error": "empty audio"})
+                    return
+                ts = time.strftime("%Y%m%d_%H%M%S")
+                orig_name = getattr(item, "filename", None) or "live.wav"
+                audio_id = _safe_name(f"{ts}_{orig_name}")
+                wav_path = RECORDINGS_DIR / audio_id
+                try:
+                    # Normalize uploaded audio to 16 kHz mono WAV so all downstream tools align cleanly
+                    x, sr = load_mono_16k(raw)
+                    sf.write(str(wav_path), x, sr)
+                except Exception as exc:
+                    self._json(400, {"error": f"could not decode audio (please upload WAV): {exc}"})
+                    return
+
+            try:
+                acoustics = analyze_acoustics(wav_path)
+                asr_out = step1_transcribe_and_check(
+                    wav_path=wav_path,
+                    acoustics=acoustics,
+                    topic=topic,
+                    target_minutes=target_minutes,
+                    keywords=keywords,
+                )
+            except Exception as exc:
+                self._json(500, {"error": str(exc)})
+                return
+
+            self._json(
+                200,
+                {
+                    "audio_id": audio_id,
+                    "audio_url": (
+                        "/sample-audio/eng_demo"
+                        if audio_id == "__midterm_eng__"
+                        else f"/recording-audio/{audio_id}"
+                    ),
+                    "acoustics": acoustics,
+                    "asr": asr_out,
+                },
+            )
+            return
+
+        if path == "/api/step2_analyze":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw_body = self.rfile.read(length)
+            try:
+                req = json.loads(raw_body.decode("utf-8"))
+            except Exception as exc:
+                self._json(400, {"error": f"invalid JSON: {exc}"})
+                return
+
+            audio_id = str(req.get("audio_id") or "")
+            wav_path = _resolve_audio_path(audio_id)
+            if wav_path is None:
+                self._json(404, {"error": "audio_id not found"})
+                return
+
+            try:
+                acoustics = analyze_acoustics(wav_path)
+                report = step2_analyze_with_audio_llm(
+                    wav_path=wav_path,
+                    acoustics=acoustics,
+                    raw_transcript=str(req.get("raw_transcript") or ""),
+                    confirmed_transcript=str(req.get("confirmed_transcript") or ""),
+                    user_corrections=list(req.get("user_corrections") or []),
+                    topic=str(req.get("topic") or ""),
+                    audience=str(req.get("audience") or ""),
+                    target_minutes=float(req.get("target_minutes") or 5.0),
+                    style_goal=str(req.get("style_goal") or ""),
+                    keywords=str(req.get("keywords") or ""),
+                )
+
+                # Attach original slice URL + TTS standard audio URL for flagged words & phrases
+                for item in report.get("pronunciation_flags", []):
+                    s = float(item.get("start_s", 0.0))
+                    e = float(item.get("end_s", s + 0.8))
+                    item["orig_slice_url"] = (
+                        f"/slice-audio?file={audio_id}&start={max(0.0, s - 0.15):.2f}&end={e + 0.15:.2f}"
+                    )
+                    tts_info = synthesize_tts_clip(str(item.get("word") or ""), prefix="word")
+                    item["tts"] = tts_info
+
+                for item in report.get("delivery_flags", []):
+                    s = float(item.get("start_s", 0.0))
+                    e = float(item.get("end_s", s + 2.0))
+                    item["orig_slice_url"] = (
+                        f"/slice-audio?file={audio_id}&start={max(0.0, s):.2f}&end={e:.2f}"
+                    )
+                    tts_info = synthesize_tts_clip(
+                        str(item.get("suggested_break") or item.get("phrase") or ""),
+                        prefix="phrase",
+                    )
+                    item["tts"] = tts_info
+
+                report["acoustics"] = acoustics
+                report["audio_id"] = audio_id
+            except Exception as exc:
+                self._json(500, {"error": str(exc)})
+                return
+
+            self._json(200, report)
+            return
+
+        self._json(404, {"error": "not found"})
+
+
+def main() -> None:
+    ensure_dirs()
+    api_ready = bool(get_api_key())
+    print("=== PresentaCoach Server (AIE1903 Group 3) ===", flush=True)
+    print("Cloud API configured:", api_ready, flush=True)
+    print("Models:", get_model_names(), flush=True)
+    print(f"Open in Chrome: http://{HOST}:{PORT}/", flush=True)
+    print("Leave this window open. Ctrl+C to stop.", flush=True)
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
