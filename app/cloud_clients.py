@@ -51,6 +51,7 @@ def step1_transcribe_and_check(
     topic: str,
     target_minutes: float,
     keywords: str,
+    ppt_outline: str = "",
 ) -> dict:
     """
     Step 1: Transcribe practice audio and identify 0-3 low-confidence / ambiguous
@@ -145,8 +146,9 @@ def step1_transcribe_and_check(
     # Live DashScope Step 1B: use Audio-LLM to align sentences & flag 0-3 uncertain parts
     check_prompt = (
         "You are assisting a presentation rehearsal coach.\n"
-        f"Presentation topic: {topic or 'General presentation'}\n"
-        f"Expected duration: {target_minutes} min | Optional keywords/outline: {keywords or 'None'}\n"
+        f"Presentation topic: {topic or 'Auto-detect from speech'}\n"
+        f"Expected duration: {target_minutes} min | Optional keywords: {keywords or 'None'}\n"
+        f"Extracted PPT slide outline:\n{ppt_outline or 'None'}\n\n"
         f"Measured audio duration: {acoustics.get('duration_s')} s\n"
         f"Verbatim ASR transcript: {verbatim_text}\n\n"
         "Tasks:\n"
@@ -216,6 +218,8 @@ def step2_analyze_with_audio_llm(
     target_minutes: float,
     style_goal: str,
     keywords: str,
+    target_speed: str = "自然适中 (130-160 词/分)",
+    ppt_outline: str = "",
 ) -> dict:
     """
     Step 2: Send original audio + confirmed transcript + local VAD/F0 metrics to
@@ -306,11 +310,13 @@ def step2_analyze_with_audio_llm(
     prompt = (
         "You are PresentaCoach, an expert bilingual presentation coach powered by an Audio-LLM.\n"
         "Listen directly to the attached presentation rehearsal audio AND use the verified transcript & local acoustic measurements below.\n\n"
-        f"Topic: {topic or 'Course presentation'}\n"
+        f"Topic: {topic or 'Auto-detect from speech (user left blank)'}\n"
         f"Audience: {audience or 'Professor & classmates'}\n"
-        f"Target duration: {target_minutes} min | Style goal: {style_goal or 'Natural, clear, engaging'}\n"
-        f"Keywords/Outline: {keywords or 'None'}\n\n"
-        f"Local acoustic metrics (measured by librosa/VAD): {json.dumps(acoustics, ensure_ascii=False)}\n"
+        f"Target duration: {target_minutes} min | Target speaking speed: {target_speed}\n"
+        f"Style goal: {style_goal or 'Natural, clear, engaging'}\n"
+        f"Optional keywords: {keywords or 'None'}\n"
+        f"Extracted PPT slide outline (use slide numbers when commenting on pacing/logic if provided):\n{ppt_outline or 'None'}\n\n"
+        f"Local acoustic metrics (measured by librosa/VAD + actual WPM): {json.dumps(acoustics, ensure_ascii=False)}\n"
         f"Original ASR transcript: {raw_transcript}\n"
         f"User-confirmed transcript: {confirmed_transcript}\n"
         f"User manual corrections (strongest hints of mispronounced words): {json.dumps(user_corrections, ensure_ascii=False)}\n\n"
