@@ -1,0 +1,44 @@
+import unittest
+from pathlib import Path
+
+from cloud_clients import _explanation_language
+
+
+APP_DIR = Path(__file__).resolve().parent
+STATIC_DIR = APP_DIR / "static"
+
+
+class FrontendI18nTests(unittest.TestCase):
+    def test_language_selector_and_assets_are_linked(self):
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="language-select"', html)
+        self.assertIn('/static/i18n.js', html)
+        self.assertIn('/static/theme.css', html)
+        for locale in ("zh-Hans", "zh-Hant", "en"):
+            self.assertIn(f'value="{locale}"', html)
+
+    def test_i18n_dictionary_contains_all_locales(self):
+        script = (STATIC_DIR / "i18n.js").read_text(encoding="utf-8")
+        for locale in ("zh-Hans", "zh-Hant", "en"):
+            self.assertIn(f'"{locale}"', script)
+        self.assertIn("MutationObserver", script)
+
+    def test_api_payloads_include_locale(self):
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertGreaterEqual(html.count('locale: document.documentElement.lang'), 1)
+        self.assertIn('form.append("locale"', html)
+
+    def test_backend_accepts_locale(self):
+        server = (APP_DIR / "server.py").read_text(encoding="utf-8")
+        self.assertIn('form.getfirst("locale")', server)
+        self.assertIn('req.get("locale")', server)
+        self.assertIn("locale=locale", server)
+
+    def test_cloud_explanation_languages(self):
+        self.assertEqual(_explanation_language("zh-Hans"), "Simplified Chinese")
+        self.assertEqual(_explanation_language("zh-Hant"), "Traditional Chinese")
+        self.assertEqual(_explanation_language("en"), "English")
+
+
+if __name__ == "__main__":
+    unittest.main()
