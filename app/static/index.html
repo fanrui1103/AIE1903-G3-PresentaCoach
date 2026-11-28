@@ -225,7 +225,7 @@
           <div>
             <button type="button" id="recBtn">开始录音</button>
             <button type="button" id="stopBtn" disabled>停止录音</button>
-            <button type="button" id="demoBtn">载入内置英文样例</button>
+            <button type="button" id="demoBtn">载入内置 Pre 演示样例（2分20秒）</button>
           </div>
           <label style="margin-top:8px;">方式 B：上传本地录音（支持 `.wav` / `.mp3` / `.m4a` / `.ogg`）</label>
           <input id="fileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,audio/*" />
@@ -512,9 +512,9 @@
       useDemoSample = true;
       currentBlob = null;
       mainPlayer.src = "/sample-audio/eng_demo";
-      audioHint.textContent = "已载入内置英文测试录音（LibriSpeech 实测语音）。";
+      audioHint.textContent = "已载入内置 Pre 演示样例（2分20秒英文拖延症主题试讲）。";
       step1Btn.disabled = false;
-      setStatus("已载入演示样例，可点击开始第 1 步。");
+      setStatus("已载入 Pre 演示样例，可点击开始第 1 步。");
     });
 
     step1Btn.addEventListener("click", async () => {

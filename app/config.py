@@ -10,7 +10,8 @@ TTS_CACHE_DIR = APP_DIR / "cache" / "tts"
 RESULTS_DIR = APP_DIR / "cache" / "results"
 SAMPLES_DIR = PROJECT_DIR / "samples"
 
-# Built-in clean English sample inside samples/ (with fallback to midterm lid_project).
+# Built-in clean English presentation rehearsal sample inside samples/ (with fallback to short LibriSpeech clip).
+_PRE_REHEARSAL_SAMPLE = SAMPLES_DIR / "rehearsal_demo_procrastination.wav"
 _LOCAL_ENG_SAMPLE = SAMPLES_DIR / "librispeech_eng_6930-75918-0000.wav"
 _MIDTERM_ENG_SAMPLE = (
     PROJECT_DIR.parent
@@ -18,7 +19,12 @@ _MIDTERM_ENG_SAMPLE = (
     / "samples"
     / "librispeech_eng_6930-75918-0000.wav"
 )
-MIDTERM_ENG_SAMPLE = _LOCAL_ENG_SAMPLE if _LOCAL_ENG_SAMPLE.is_file() else _MIDTERM_ENG_SAMPLE
+if _PRE_REHEARSAL_SAMPLE.is_file():
+    MIDTERM_ENG_SAMPLE = _PRE_REHEARSAL_SAMPLE
+elif _LOCAL_ENG_SAMPLE.is_file():
+    MIDTERM_ENG_SAMPLE = _LOCAL_ENG_SAMPLE
+else:
+    MIDTERM_ENG_SAMPLE = _MIDTERM_ENG_SAMPLE
 
 HOST = "127.0.0.1"
 PORT = 8766
