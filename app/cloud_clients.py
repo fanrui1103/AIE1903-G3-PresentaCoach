@@ -79,6 +79,51 @@ def _save_api_log(tag: str, model: str, summary: dict, response_obj: dict) -> No
     log_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _realign_segments_to_acoustics(segments: list[dict], acoustics: dict) -> list[dict]:
+    """Fix LLM timestamp drift on long audio using measured VAD speech bounds and pauses."""
+    if not segments:
+        return segments
+    dur = float(acoustics.get("duration_s") or 0.0)
+    sp_start = float(acoustics.get("speech_start_s") or 0.0)
+    sp_end = float(acoustics.get("speech_end_s") or dur)
+    if dur <= 0.5 or sp_end <= sp_start:
+        return segments
+
+    last_end = max(float(s.get("end_s") or 0.0) for s in segments)
+    # Realign if LLM compressed/drifted timestamps significantly (< 85% or > 105% of real speech end)
+    if sp_end * 0.85 <= last_end <= dur * 1.05:
+        return segments
+
+    weights = [max(1, len(str(s.get("text") or "").split())) for s in segments]
+    total_w = float(sum(weights))
+    pause_mids = [
+        0.5 * (float(p["start_s"]) + float(p["end_s"]))
+        for p in (acoustics.get("pauses") or [])
+    ]
+
+    span = sp_end - sp_start
+    cur_t = sp_start
+    acc_w = 0.0
+    for i, seg in enumerate(segments):
+        seg["start_s"] = round(cur_t, 1)
+        acc_w += weights[i]
+        if i == len(segments) - 1:
+            end_t = sp_end
+        else:
+            raw_end = sp_start + span * (acc_w / total_w)
+            # Snap boundary to nearest real VAD pause within 2.5 s if available
+            snapped = raw_end
+            best_dist = 2.5
+            for pm in pause_mids:
+                if pm > cur_t + 0.5 and abs(pm - raw_end) < best_dist:
+                    best_dist = abs(pm - raw_end)
+                    snapped = pm
+            end_t = max(cur_t + 0.4, min(sp_end - 0.2, snapped))
+        seg["end_s"] = round(end_t, 1)
+        cur_t = end_t
+    return segments
+
+
 def step1_transcribe_and_check(
     wav_path: Path,
     acoustics: dict,
@@ -224,13 +269,14 @@ def step1_transcribe_and_check(
     if isinstance(check_content, list):
         check_content = "".join(part.get("text", "") for part in check_content if isinstance(part, dict))
     parsed = _extract_json_block(check_content)
+    segs = _realign_segments_to_acoustics(parsed.get("segments", []), acoustics)
     result = {
         "mode": "live_cloud_api",
         "model_used": f"{asr_model} + {omni_model}",
         "elapsed_ms": elapsed_ms,
         "raw_transcript": verbatim_text.strip(),
         "audio_info": audio_annotations,
-        "segments": parsed.get("segments", []),
+        "segments": segs,
     }
     _save_api_log(
         "step1_asr",

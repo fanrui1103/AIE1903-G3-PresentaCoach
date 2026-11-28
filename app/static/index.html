@@ -558,7 +558,7 @@
     function renderStep2(data) {
       const ac = data.acoustics;
       document.getElementById("acousticsPreview").innerHTML =
-        `<strong>本地声学体检结果（真实计算）：</strong>时长 ${ac.duration_s}s · 有效语音占比 ${Math.round(ac.speech_ratio*100)}% · ` +
+        `<strong>本地声学体检结果（真实计算）：</strong>总时长 ${ac.duration_s}s · 有效发声 ${ac.speech_s}s（占比 ${Math.round(ac.speech_ratio*100)}%）· ` +
         `长停顿（≥1.2s）${ac.long_pause_count} 处 · F0 均值/起伏：${ac.f0_mean_hz ?? "—"} / ${ac.f0_std_hz ?? "—"} Hz` +
         `<br><span class="sub">模型来源：${data.asr.model_used}</span>`;
 
