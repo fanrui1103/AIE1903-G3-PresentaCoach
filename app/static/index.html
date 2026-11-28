@@ -248,6 +248,7 @@
       <div id="segmentsContainer"></div>
       <label style="margin-top:10px;">确认后的逐字稿（可直接修改）：</label>
       <textarea id="confirmedText" rows="4"></textarea>
+      <label><input type="checkbox" id="verifyDeliveryAudio" /> 校验断句回听（将候选录音片段发送至阿里云 DashScope 转写核对）</label>
       <button type="button" class="good" id="step2Btn">确认无误，生成诊断报告与标准发音</button>
     </section>
 
@@ -600,8 +601,20 @@
     }
 
     function playUrl(url) {
+      window.speechSynthesis?.cancel();
       clipPlayer.src = url;
       clipPlayer.play().catch(() => {});
+    }
+
+    function deliveryPlaybackButton(flag) {
+      if (flag.orig_slice_url) {
+        const label = flag.orig_clip_verified ? "回听已核对原声" : "回听原声片段（参考）";
+        return `<button type="button" class="mini-btn" onclick="playUrl('${flag.orig_slice_url}')">🎙️ ${label}</button>`;
+      }
+      if (flag.orig_audio_url) {
+        return `<button type="button" class="mini-btn" onclick="playUrl('${flag.orig_audio_url}')">🎙️ 听整段原录音</button>`;
+      }
+      return '<span class="sub">未能定位这段原声</span>';
     }
 
     function speakStandardFallback(text) {
@@ -609,6 +622,7 @@
         alert("当前浏览器不支持离线语音合成，请配置云端 API Key。");
         return;
       }
+      clipPlayer.pause();
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text.replaceAll("/", " "));
       u.lang = "en-US";
@@ -626,6 +640,7 @@
         audio_id: currentStep1.audio_id,
         raw_transcript: currentStep1.asr.raw_transcript,
         segments: currentStep1.asr.segments || [],
+        verify_delivery_audio: document.getElementById("verifyDeliveryAudio").checked,
         confirmed_transcript: document.getElementById("confirmedText").value,
         user_corrections: userCorrections,
         topic: document.getElementById("topic").value.trim(),
@@ -753,11 +768,11 @@
           ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听示范断句</button>`
           : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${textToRead}')">🔊 听示范断句 (本地)</button>`;
         el.innerHTML = `
-          <div><strong>🟨 断句与停顿建议</strong> <span class="sub">[${d.start_s}s – ${d.end_s}s]</span></div>
+          <div><strong>🟨 断句与停顿建议</strong> ${d.orig_slice_url ? `<span class="sub">[${d.start_s}s – ${d.end_s}s]</span>` : ""}</div>
           <div style="margin-top:6px;"><strong>建议断句：</strong>${escHtml(d.suggested_break || d.phrase)}</div>
           <div class="sub">${escHtml(d.issue)}</div>
           <div style="margin-top:6px;">
-            <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 回听这段原声</button>
+            ${deliveryPlaybackButton(d)}
             ${ttsBtn}
           </div>`;
       } else if (item.kind === "blue") {
@@ -932,8 +947,8 @@
           : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${textToRead}')">🔊 听示范断句 (本地)</button>`;
         return `<div class="phrase-yellow">
           <div><strong>建议重音与断句：</strong>${formatSpokenMarkup(d.suggested_break || d.phrase)}</div>
-          <div class="sub">[${d.start_s}s – ${d.end_s}s] ${escHtml(d.issue)}</div>
-          <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 回听这段原声</button>
+          <div class="sub">${d.orig_slice_url ? `[${d.start_s}s – ${d.end_s}s] ` : ""}${escHtml(d.issue)}</div>
+          ${deliveryPlaybackButton(d)}
           ${ttsBtn}
         </div>`;
       }).join("") || "<p class='sub'>断句与节奏良好。</p>";

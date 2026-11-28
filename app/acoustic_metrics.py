@@ -30,16 +30,63 @@ def load_mono_16k(path_or_bytes: Path | bytes) -> tuple[np.ndarray, int]:
     return x, TARGET_SR
 
 
-def slice_wav_bytes(wav_path: Path, start_s: float, end_s: float) -> bytes:
+def slice_wav_bytes(wav_path: Path, start_s: float, end_s: float, *, delivery: bool = False) -> bytes:
     """Return a short WAV slice [start_s, end_s] for playback comparison."""
     x, sr = load_mono_16k(wav_path)
     total_s = len(x) / sr
     s = max(0.0, min(total_s, float(start_s)))
     e = max(s + 0.2, min(total_s, float(end_s)))
     seg = x[int(s * sr) : int(e * sr)]
+    if delivery:
+        # Give the listener a moment before and after the utterance, even at file edges.
+        seg = np.pad(seg, (round(0.12 * sr), round(0.30 * sr)))
     buf = io.BytesIO()
     sf.write(buf, seg, sr, format="WAV")
     return buf.getvalue()
+
+
+def delivery_clip_bounds(
+    audio: np.ndarray, sample_rate: int, start_s: float, end_s: float
+) -> tuple[float, float] | None:
+    """Move estimated utterance edges into nearby pauses before cutting audio."""
+    duration = len(audio) / sample_rate
+    start_s, end_s = max(0.0, start_s), min(duration, end_s)
+    if end_s <= start_s:
+        return None
+
+    # Work on the candidate and its immediate surroundings. Long silence elsewhere
+    # in the recording should not influence the energy threshold.
+    frame_size = round(0.02 * sample_rate)
+    offset = max(0, int((start_s - 1.5) * sample_rate))
+    window = audio[offset : int((end_s + 1.5) * sample_rate)]
+    frames = window[:len(window) // frame_size * frame_size].reshape(-1, frame_size)
+    if not len(frames):
+        return None
+    rms = np.sqrt(np.mean(frames**2, axis=1))
+    expected = rms[int((start_s - offset / sample_rate) / 0.02) : int((end_s - offset / sample_rate) / 0.02) + 1]
+    if not len(expected) or np.max(expected) < 1e-5:
+        return None
+    quiet = rms < np.percentile(expected, 95) * 0.12
+    edges = np.flatnonzero(np.diff(np.r_[False, quiet, False]))
+    pause_centers = [
+        offset / sample_rate + (left + right) * 0.01
+        for left, right in zip(edges[::2], edges[1::2])
+        if right - left >= 8
+    ]
+
+    def snap(target: float, file_edge: float) -> float | None:
+        if abs(target - file_edge) <= 0.2:
+            return file_edge
+        if not pause_centers:
+            return None
+        nearest = min(pause_centers, key=lambda pause: abs(pause - target))
+        return nearest if abs(nearest - target) <= 1.1 else None
+
+    start = snap(start_s, 0.0)
+    end = snap(end_s, duration)
+    if start is None or end is None or end - start < 0.2:
+        return None
+    return round(float(start), 2), round(float(end), 2)
 
 
 def analyze_acoustics(wav_path: Path) -> dict:

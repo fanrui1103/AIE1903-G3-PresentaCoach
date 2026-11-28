@@ -1,6 +1,8 @@
 """Local HTTP server for PresentaCoach (AIE1903 Group 3 Final Project)."""
 import cgi
 import json
+import re
+import socket
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -8,12 +10,13 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import soundfile as sf
 
-from acoustic_metrics import analyze_acoustics, load_mono_16k, slice_wav_bytes
+from acoustic_metrics import analyze_acoustics, delivery_clip_bounds, load_mono_16k, slice_wav_bytes
 from cloud_clients import (
     _locate_flag_time,
     step1_transcribe_and_check,
     step2_analyze_with_audio_llm,
     synthesize_tts_clip,
+    transcribe_playback_clip,
 )
 from pptx_parser import parse_pptx_bytes
 from config import (
@@ -75,6 +78,57 @@ def _resolve_audio_path(audio_id: str) -> Path | None:
     if p.parent == RECORDINGS_DIR and p.is_file():
         return p
     return None
+
+
+def _spoken_words(text: str) -> str:
+    return " ".join(re.findall(r"[^\W_]+(?:'[^\W_]+)*", text.casefold().replace("’", "'")))
+
+
+def _delivery_demo(
+    item: dict, transcript: str, segments: list[dict], wav_path: Path,
+    *, verify: bool,
+) -> tuple[str, tuple[float, float] | None, bool]:
+    """Prefer a verified comparison, with a pause-bounded clip for reference."""
+    phrase = str(item.get("phrase") or "")
+    demo = str(item.get("suggested_break") or phrase)
+    hint = float(item["start_s"]) if item.get("start_s") is not None else None
+    phrase_words = _spoken_words(phrase)
+    spoken_transcript = _spoken_words(transcript)
+    spoken_segments = [{**segment, "text": _spoken_words(segment.get("text") or "")} for segment in segments]
+    candidates = [demo]
+    anchor = _locate_flag_time(phrase_words, spoken_transcript, spoken_segments, hint)
+    if anchor:
+        candidates.extend(
+            segment["text"] for segment in segments
+            if float(segment["start_s"]) <= anchor[0] < float(segment["end_s"])
+            and segment.get("text")
+        )
+    checked = set()
+    reference = (demo, None, False)
+    audio, sample_rate = load_mono_16k(wav_path)
+    for candidate in candidates:
+        words = _spoken_words(candidate)
+        if len(words.split()) < 2 or not phrase_words or f" {phrase_words} " not in f" {words} " or words in checked:
+            continue
+        checked.add(words)
+        loc = _locate_flag_time(words, spoken_transcript, spoken_segments, hint)
+        if not loc:
+            continue
+        bounds = delivery_clip_bounds(audio, sample_rate, *loc)
+        if not bounds:
+            continue
+        if reference[1] is None:
+            reference = (candidate, bounds, False)
+        if not verify:
+            break
+        try:
+            heard = transcribe_playback_clip(slice_wav_bytes(wav_path, *bounds, delivery=True))
+        except Exception as exc:
+            print(f"Could not verify delivery clip: {type(exc).__name__}", flush=True)
+            break
+        if _spoken_words(heard) == words:
+            return candidate, bounds, True
+    return reference
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -149,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 start_s = float((qs.get("start") or ["0"])[0])
                 end_s = float((qs.get("end") or ["1"])[0])
-                seg = slice_wav_bytes(wav_path, start_s, end_s)
+                seg = slice_wav_bytes(wav_path, start_s, end_s, delivery=qs.get("delivery") == ["1"])
             except Exception as exc:
                 self._json(400, {"error": str(exc)})
                 return
@@ -352,22 +406,23 @@ class Handler(BaseHTTPRequestHandler):
                     item["tts"] = tts_info
 
                 for item in report.get("delivery_flags", []):
-                    loc = _locate_flag_time(
-                        str(item.get("phrase") or ""), confirmed_text, segments,
-                        float(item["start_s"]) if item.get("start_s") is not None else None,
+                    demo, loc, verified = _delivery_demo(
+                        item, confirmed_text, segments, wav_path,
+                        verify=req.get("verify_delivery_audio") is True,
                     )
+                    item["orig_slice_url"] = ""
+                    item["orig_clip_verified"] = verified
+                    item["orig_audio_url"] = (
+                        "/sample-audio/eng_demo" if audio_id == "__midterm_eng__"
+                        else f"/recording-audio/{audio_id}"
+                    )
+                    item["suggested_break"] = demo
                     if loc:
-                        item["start_s"], item["end_s"] = round(loc[0], 2), round(loc[1], 2)
-                    s = float(item.get("start_s", 0.0))
-                    e = float(item.get("end_s", s + 2.0))
-                    item["orig_slice_url"] = (
-                        f"/slice-audio?file={audio_id}&start={max(0.0, s - 0.1):.2f}&end={e + 0.25:.2f}"
-                    )
-                    tts_info = synthesize_tts_clip(
-                        str(item.get("suggested_break") or item.get("phrase") or ""),
-                        prefix="phrase",
-                    )
-                    item["tts"] = tts_info
+                        item["start_s"], item["end_s"] = loc
+                        item["orig_slice_url"] = (
+                            f"/slice-audio?file={audio_id}&start={loc[0]:.2f}&end={loc[1]:.2f}&delivery=1"
+                        )
+                    item["tts"] = synthesize_tts_clip(demo, prefix="phrase")
 
                 report["acoustics"] = acoustics
                 report["audio_id"] = audio_id
@@ -416,6 +471,15 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
 
+class PresentaCoachServer(ThreadingHTTPServer):
+    def server_bind(self) -> None:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            # Windows can otherwise let two SO_REUSEADDR listeners serve the same port.
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main() -> None:
     ensure_dirs()
     api_ready = bool(get_api_key())
@@ -424,8 +488,8 @@ def main() -> None:
     print("Models:", get_model_names(), flush=True)
     print(f"Open in Chrome: http://{HOST}:{PORT}/", flush=True)
     print("Leave this window open. Ctrl+C to stop.", flush=True)
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
-    server.serve_forever()
+    with PresentaCoachServer((HOST, PORT), Handler) as server:
+        server.serve_forever()
 
 
 if __name__ == "__main__":

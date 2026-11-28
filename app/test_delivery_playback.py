@@ -1,0 +1,108 @@
+"""Regression tests for the audio served by the delivery comparison."""
+import io
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import requests
+import soundfile as sf
+
+import server
+from acoustic_metrics import delivery_clip_bounds
+
+
+class DeliveryPlaybackTest(unittest.TestCase):
+    def test_step2_serves_the_verified_clip_with_the_whole_sentence(self):
+        sample_rate = 16000
+        audio = np.zeros(6 * sample_rate)
+        audio[sample_rate:4 * sample_rate] = 0.18
+        audio[round(4.65 * sample_rate):] = -0.20
+        sentence = "First, we built the model."
+        demo = "First, / we built the **model**."
+        flags = [
+            {"phrase": "model", "suggested_break": demo, "start_s": 2, "end_s": 2.4},
+            {"phrase": "We tested it.", "suggested_break": "We tested it.", "start_s": 5, "end_s": 6},
+            {"phrase": "model", "suggested_break": "We tested it.", "start_s": 2},
+            {"phrase": "words absent from the recording", "start_s": 1},
+        ]
+        segments = [
+            {"text": sentence, "start_s": 0.6, "end_s": 3.65},
+            {"text": "We tested it.", "start_s": 4.35, "end_s": 6},
+        ]
+
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            sf.write(directory / "test.wav", audio, sample_rate)
+            actual_wavs = []
+
+            def recognize(wav):
+                actual_wavs.append(wav)
+                samples, _ = sf.read(io.BytesIO(wav))
+                return sentence if np.max(samples) > 0.1 else "We tested something else."
+
+            with (
+                patch.object(server, "RECORDINGS_DIR", directory),
+                patch.object(server, "HISTORY_FILE", directory / "history.jsonl"),
+                patch.object(server, "analyze_acoustics", return_value={"duration_s": 6, "speech_s": 4}),
+                patch.object(server, "step2_analyze_with_audio_llm",
+                             side_effect=lambda **_: {"delivery_flags": [dict(flag) for flag in flags]}),
+                patch.object(server, "transcribe_playback_clip", side_effect=recognize),
+                patch.object(server, "synthesize_tts_clip", side_effect=lambda text, **_: {"text": text}),
+                server.PresentaCoachServer(("127.0.0.1", 0), server.Handler) as httpd,
+            ):
+                with self.assertRaises(OSError):
+                    server.PresentaCoachServer(httpd.server_address, server.Handler)
+                worker = Thread(target=httpd.serve_forever, daemon=True)
+                worker.start()
+                try:
+                    base = f"http://127.0.0.1:{httpd.server_port}"
+                    payload = {
+                        "audio_id": "test.wav",
+                        "confirmed_transcript": f"{sentence} We tested it.",
+                        "segments": segments,
+                    }
+                    response = requests.post(base + "/api/step2_analyze", json=payload, timeout=5)
+                    response.raise_for_status()
+                    reference = response.json()["delivery_flags"][0]
+                    self.assertTrue(reference["orig_slice_url"])
+                    self.assertFalse(reference["orig_clip_verified"])
+                    self.assertEqual(actual_wavs, [])
+
+                    payload["verify_delivery_audio"] = True
+                    response = requests.post(base + "/api/step2_analyze", json=payload, timeout=5)
+                    response.raise_for_status()
+                    matched, mismatched, corrected, unknown = response.json()["delivery_flags"]
+                    self.assertEqual(len(actual_wavs), 3)
+                    self.assertEqual(matched["tts"]["text"], demo)
+                    self.assertTrue(matched["orig_clip_verified"])
+                    self.assertTrue(mismatched["orig_slice_url"])
+                    self.assertFalse(mismatched["orig_clip_verified"])
+                    self.assertFalse(unknown["orig_slice_url"])
+                    full_recording = requests.get(base + unknown["orig_audio_url"], timeout=5)
+                    full_recording.raise_for_status()
+                    self.assertEqual(sf.info(io.BytesIO(full_recording.content)).duration, 6)
+                    self.assertEqual(corrected["tts"]["text"], sentence)
+                    self.assertEqual(corrected["orig_slice_url"], matched["orig_slice_url"])
+                    replay = requests.get(base + matched["orig_slice_url"], timeout=5)
+                    replay.raise_for_status()
+                    self.assertEqual(replay.content, actual_wavs[0])
+                    samples, rate = sf.read(io.BytesIO(replay.content))
+                    self.assertEqual(rate, sample_rate)
+                    self.assertAlmostEqual(np.count_nonzero(samples > 0.1) / rate, 3.0)
+                    self.assertGreaterEqual(len(samples) - np.flatnonzero(samples > 0.1)[-1], 0.30 * rate)
+                    self.assertFalse(np.any(samples < -0.1))
+                finally:
+                    httpd.shutdown()
+                    worker.join()
+
+    def test_continuous_speech_is_not_cut_at_an_unverified_boundary(self):
+        sample_rate = 16000
+        audio = np.full(sample_rate * 6, 0.15)
+        self.assertIsNone(delivery_clip_bounds(audio, sample_rate, 2.0, 4.0))
+
+
+if __name__ == "__main__":
+    unittest.main()

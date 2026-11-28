@@ -17,6 +17,39 @@ def _encode_wav_b64(wav_path: Path) -> str:
     return base64.b64encode(wav_path.read_bytes()).decode("ascii")
 
 
+def _transcribe_audio(audio_b64: str, asr_model: str, url: str, headers: dict, timeout: int = 60) -> tuple[str, list]:
+    response = requests.post(
+        url,
+        headers=headers,
+        json={"model": asr_model, "messages": [{"role": "user", "content": [
+            {"type": "input_audio", "input_audio": {"data": f"data:audio/wav;base64,{audio_b64}", "format": "wav"}},
+        ]}]},
+        timeout=timeout,
+    )
+    if not response.ok:
+        raise RuntimeError(f"ASR API error {response.status_code}: {response.text[:400]}")
+    message = response.json()["choices"][0]["message"]
+    transcript = message.get("content", "")
+    if isinstance(transcript, list):
+        transcript = "".join(part.get("text", "") for part in transcript if isinstance(part, dict))
+    return transcript or "", message.get("annotations", [])
+
+
+def transcribe_playback_clip(wav_bytes: bytes) -> str:
+    key = get_api_key()
+    if not key:
+        return ""
+    models = get_model_names()
+    text, _ = _transcribe_audio(
+        base64.b64encode(wav_bytes).decode("ascii"),
+        models["asr"],
+        models["base_url"].rstrip("/") + "/chat/completions",
+        {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        timeout=15,
+    )
+    return text
+
+
 def _clean_json_text(s: str) -> str:
     # Remove trailing commas before } or ] and raw control characters inside strings
     s = re.sub(r",(\s*[}\]])", r"\1", s)
@@ -272,32 +305,7 @@ def step1_transcribe_and_check(
     }
 
     t0 = time.time()
-    asr_body = {
-        "model": asr_model,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "input_audio",
-                        "input_audio": {
-                            "data": f"data:audio/wav;base64,{audio_b64}",
-                            "format": "wav",
-                        },
-                    }
-                ],
-            }
-        ],
-    }
-    resp_asr = requests.post(url, headers=headers, json=asr_body, timeout=60)
-    if not resp_asr.ok:
-        raise RuntimeError(f"ASR API error {resp_asr.status_code}: {resp_asr.text[:400]}")
-
-    asr_msg = resp_asr.json()["choices"][0]["message"]
-    verbatim_text = asr_msg.get("content", "")
-    if isinstance(verbatim_text, list):
-        verbatim_text = "".join(part.get("text", "") for part in verbatim_text if isinstance(part, dict))
-    audio_annotations = asr_msg.get("annotations", [])
+    verbatim_text, audio_annotations = _transcribe_audio(audio_b64, asr_model, url, headers)
 
     # Live DashScope Step 1B: use Audio-LLM to align sentences & flag 0-3 uncertain parts
     check_prompt = (
@@ -491,7 +499,7 @@ def step2_analyze_with_audio_llm(
         "2. NEVER rewrite sentences into literary/poetic prose (e.g., never turn 'amidst the tents' into 'nestled among the tents'). Always rewrite into natural, punchy SPOKEN Presentation English with clear signposting ('First...', 'Here's why...', 'The key takeaway is...').\n"
         "3. BE HONEST & SPECIFIC: If the recording sounds like reading a memorized essay, lacks a hook, lacks a conclusion/takeaway, is way too short/long for the target duration, or lacks slide transitions, call it out bluntly and tell the student what to add next round.\n"
         "4. For `word` in pronunciation_flags and `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the UI can highlight it.\n"
-        "5. Break the speech into 3 to 5 logical presentation stages in `script_sections` (e.g., Hook/Opening, Point 1, Point 2, Transition/Closing). In `revised`, use `/` for brief 0.5s pauses and `**WORD**` for vocal stress.\n"
+        "5. For each delivery flag, use one complete sentence or clause for `phrase`. Copy the same text into `suggested_break`, adding only `/` for pauses and `**` around words to stress. Put any rewritten wording in `script_sections`, using the same pause and stress marks. Break a complete speech into 3 to 5 logical presentation stages in `script_sections`.\n"
         "6. STRICT JSON VALIDITY: Never put unescaped ASCII double quotes (\") inside any JSON string value (always escape as \\\" or use single quotes ').\n\n"
         f"Topic: {topic or 'Auto-detect from speech (user left blank)'}\n"
         f"Audience: {audience or 'Professor & classmates'}\n"
