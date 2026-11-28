@@ -212,7 +212,10 @@
           </div>
 
           <label>上传 PPT（可选 `.pptx` · 自动提取页码与专业词汇，防听错并对比篇幅）</label>
-          <input id="pptxInput" type="file" accept=".pptx" style="margin-bottom:4px;" />
+          <div id="pptxDropZone" class="drop-zone" style="margin-bottom:6px;">
+            <input id="pptxInput" type="file" accept=".pptx" style="margin-bottom:4px;" />
+            <div class="drop-hint">拖拽 .pptx 文件到此处即可解析</div>
+          </div>
           <div id="pptxStatus" class="sub" style="margin-bottom:10px;">未上传 PPT（不上传也能直接练）。</div>
 
           <details>
@@ -378,8 +381,7 @@
       else box.classList.add("hidden");
     });
 
-    document.getElementById("pptxInput").addEventListener("change", async (e) => {
-      const f = e.target.files[0];
+    async function handlePptxFile(f) {
       if (!f) return;
       const st = document.getElementById("pptxStatus");
       st.textContent = "正在解析 PPT 幻灯片要点...";
@@ -398,6 +400,27 @@
         pptOutlineText = "";
         st.innerHTML = `<span style="color:var(--red-ink);">PPT 解析失败：${escHtml(err.message)}</span>`;
       }
+    }
+
+    document.getElementById("pptxInput").addEventListener("change", (e) => handlePptxFile(e.target.files[0]));
+
+    const pptxDropZone = document.getElementById("pptxDropZone");
+    ["dragenter", "dragover"].forEach((evt) => {
+      pptxDropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation(); pptxDropZone.classList.add("drag-over");
+      });
+    });
+    ["dragleave", "drop"].forEach((evt) => {
+      pptxDropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation(); pptxDropZone.classList.remove("drag-over");
+      });
+    });
+    pptxDropZone.addEventListener("drop", (e) => {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handlePptxFile(f);
+    });
+    pptxDropZone.addEventListener("click", (e) => {
+      if (e.target !== document.getElementById("pptxInput")) document.getElementById("pptxInput").click();
     });
 
     function setStatus(msg) { statusBar.textContent = msg; }
