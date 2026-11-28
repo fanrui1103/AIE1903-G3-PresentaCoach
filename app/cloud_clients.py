@@ -283,6 +283,18 @@ def step2_analyze_with_audio_llm(
                 f"本次录音实测 {dur:.1f} 秒（目标 {target_minutes} 分钟）。当前开场引入占比较高，建议在 20% 时长内切入痛点与方案。",
                 "从‘搭建服务’跳到‘对比结果’缺少一句话过渡，建议补一句‘To verify this improvement...’。",
             ],
+            "structure_flags": [
+                {
+                    "phrase": "Then we compare different results",
+                    "note": "蓝色结构建议：此处缺少过渡句，建议先说明对比基准（如纯文本 LLM vs Audio-LLM）。",
+                }
+            ],
+            "strength_flags": [
+                {
+                    "phrase": "Hello everyone, today I want to talk about",
+                    "note": "绿色亮点：开场直接点题，语速平稳自然。",
+                }
+            ],
             "critique_content": "内容主线清晰，但引入部分铺垫偏长，缺少一句承上启下的实验动机过渡；如果能直接点出对比基准，说服力会更强。",
             "critique_delivery": f"声学实测有效语音占比 {int(acoustics.get('speech_ratio', 0)*100)}%，长卡顿 {acoustics.get('long_pause_count', 0)} 处。{acoustics.get('tone_note', '')}",
         }
@@ -303,16 +315,23 @@ def step2_analyze_with_audio_llm(
         f"User-confirmed transcript: {confirmed_transcript}\n"
         f"User manual corrections (strongest hints of mispronounced words): {json.dumps(user_corrections, ensure_ascii=False)}\n\n"
         "Please diagnose BOTH content/logic AND actual spoken audio delivery (tone, stress, pauses, clarity).\n"
+        "IMPORTANT: For `word` in pronunciation_flags, `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the frontend can highlight it inline.\n"
         "Return ONLY valid JSON with this exact schema (use Simplified Chinese for explanations & critiques, keep English terms/words in English):\n"
         "{\n"
         '  "scores": {"clarity_score": 0-100, "grammar_score": 0-100, "fluency_score": 0-100, "structure_score": 0-100},\n'
         '  "summary": {"top_two_priorities": ["...", "..."], "overall_note": "..."},\n'
         '  "polished_script": "improved natural English script preserving user intent",\n'
         '  "pronunciation_flags": [\n'
-        '    {"word": "exact word", "start_s": 1.2, "end_s": 1.8, "issue": "Chinese explanation", "tip": "Chinese pronunciation tip"}\n'
+        '    {"word": "exact word from transcript", "start_s": 1.2, "end_s": 1.8, "issue": "Chinese explanation", "tip": "Chinese pronunciation tip"}\n'
         '  ],\n'
         '  "delivery_flags": [\n'
-        '    {"phrase": "original phrase", "start_s": 0.0, "end_s": 3.0, "issue": "Chinese note on tone/pause", "suggested_break": "use / to mark pauses"}\n'
+        '    {"phrase": "exact phrase from transcript", "start_s": 0.0, "end_s": 3.0, "issue": "Chinese note on tone/pause", "suggested_break": "use / to mark pauses"}\n'
+        '  ],\n'
+        '  "structure_flags": [\n'
+        '    {"phrase": "exact phrase from transcript", "note": "Chinese content/logic suggestion"}\n'
+        '  ],\n'
+        '  "strength_flags": [\n'
+        '    {"phrase": "exact phrase from transcript", "note": "Chinese praise on strong expression/delivery"}\n'
         '  ],\n'
         '  "grammar_notes": [\n'
         '    {"original": "...", "revised": "...", "reason": "Chinese explanation"}\n'

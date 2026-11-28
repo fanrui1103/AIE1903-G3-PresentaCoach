@@ -19,12 +19,37 @@ from config import (
     MIDTERM_ENG_SAMPLE,
     PORT,
     RECORDINGS_DIR,
+    RESULTS_DIR,
     STATIC_DIR,
     TTS_CACHE_DIR,
     ensure_dirs,
     get_api_key,
     get_model_names,
 )
+
+HISTORY_FILE = RESULTS_DIR / "practice_history.jsonl"
+
+
+def _load_history(limit: int = 20) -> list[dict]:
+    if not HISTORY_FILE.is_file():
+        return []
+    items: list[dict] = []
+    for line in HISTORY_FILE.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            items.append(json.loads(line))
+        except Exception:
+            continue
+    items.reverse()
+    return items[:limit]
+
+
+def _append_history(entry: dict) -> None:
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    with HISTORY_FILE.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
 def _safe_name(name: str, default: str = "rehearsal.wav") -> str:
@@ -86,8 +111,13 @@ class Handler(BaseHTTPRequestHandler):
                     "models": get_model_names(),
                     "has_demo_sample": MIDTERM_ENG_SAMPLE.is_file(),
                     "recordings": files,
+                    "history_count": len(_load_history(100)),
                 },
             )
+            return
+
+        if path == "/api/history":
+            self._json(200, {"items": _load_history(20)})
             return
 
         if path == "/sample-audio/eng_demo":
@@ -259,6 +289,25 @@ class Handler(BaseHTTPRequestHandler):
 
                 report["acoustics"] = acoustics
                 report["audio_id"] = audio_id
+                report["confirmed_transcript"] = str(req.get("confirmed_transcript") or "")
+
+                history_entry = {
+                    "id": f"{time.strftime('%Y%m%d_%H%M%S')}_{audio_id}",
+                    "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "topic": str(req.get("topic") or "Untitled"),
+                    "audio_id": audio_id,
+                    "mode": report.get("mode", ""),
+                    "duration_s": acoustics.get("duration_s", 0.0),
+                    "speech_ratio": acoustics.get("speech_ratio", 0.0),
+                    "long_pause_count": acoustics.get("long_pause_count", 0),
+                    "f0_mean_hz": acoustics.get("f0_mean_hz"),
+                    "f0_std_hz": acoustics.get("f0_std_hz"),
+                    "scores": report.get("scores", {}),
+                    "pronunciation_flag_count": len(report.get("pronunciation_flags", [])),
+                    "top_priority": (report.get("summary", {}).get("top_two_priorities") or [""])[0],
+                }
+                _append_history(history_entry)
+                report["history_entry"] = history_entry
             except Exception as exc:
                 self._json(500, {"error": str(exc)})
                 return
