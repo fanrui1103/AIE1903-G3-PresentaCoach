@@ -274,6 +274,13 @@
     <!-- STEP 3 (方案 A：诊断总览 -> 分段对照改稿 & 四色批注 -> 分项打磨 -> 对比复练) -->
     <section id="step3Card" class="card hidden">
       <h2>第 3 步：PresentaCoach 实战改稿与诊断报告</h2>
+      <div style="margin-bottom:12px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <span class="sub" style="margin:0;">报告示范音色（可随时切换）：</span>
+        <select id="reportVoice" style="width:auto; margin-bottom:0;">
+          <option value="female">女声（Cherry）</option>
+          <option value="male">男声（Ethan）</option>
+        </select>
+      </div>
 
       <!-- 第 1 层：总分 + 教练直白总结 + 双维度锐评 -->
       <div class="grid-4" id="scoreGrid" style="margin-bottom:14px;"></div>
@@ -664,16 +671,18 @@
       clipPlayer.play().catch(() => {});
     }
 
-    function speakStandardFallback(text) {
+    let reportVoice = "female";
+
+    function speakStandardFallback(text, voice) {
       if (!("speechSynthesis" in window)) {
         alert("当前浏览器不支持离线语音合成，请配置云端 API Key。");
         return;
       }
       window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text.replaceAll("/", " "));
+      const u = new SpeechSynthesisUtterance(String(text || "").replaceAll("/", " ").replaceAll("**", ""));
       u.lang = "en-US";
       u.rate = 0.92;
-      const want = (document.getElementById("ttsVoice") || {}).value;
+      const want = voice || reportVoice;
       const enVoices = (window.speechSynthesis.getVoices() || []).filter((v) => v.lang.toLowerCase().startsWith("en"));
       if (enVoices.length) {
         const pick = want === "male"
@@ -684,11 +693,37 @@
       window.speechSynthesis.speak(u);
     }
 
+    async function playReportTts(text, btn) {
+      const clean = String(text || "").replaceAll("**", "").replaceAll("/", " ").replace(/\s+/g, " ").trim();
+      if (!clean) return;
+      const prevLabel = btn ? btn.textContent : "";
+      if (btn) { btn.disabled = true; btn.textContent = "⏳ 生成示范音…"; }
+      try {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: clean, voice: reportVoice }),
+        });
+        const data = await res.json();
+        if (data && data.ok && data.url) playUrl(data.url);
+        else speakStandardFallback(clean, reportVoice);
+      } catch (err) {
+        speakStandardFallback(clean, reportVoice);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = prevLabel; }
+      }
+    }
+
+    document.getElementById("reportVoice").addEventListener("change", (e) => { reportVoice = e.target.value; });
+
     document.getElementById("step2Btn").addEventListener("click", async () => {
       if (!currentStep1) return;
       const btn = document.getElementById("step2Btn");
       btn.disabled = true;
       setStatus("正在调用 Audio-LLM 直听原音频并生成诊断报告...");
+
+      reportVoice = document.getElementById("ttsVoice").value;
+      document.getElementById("reportVoice").value = reportVoice;
 
       const payload = {
         audio_id: currentStep1.audio_id,
@@ -805,29 +840,22 @@
       const el = document.getElementById("inlineInspector");
       const d = item.data;
       if (item.kind === "red") {
-        const ttsBtn = (d.tts && d.tts.ok)
-          ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听标准发音 (TTS)</button>`
-          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${(d.word || "").replace(/'/g, "\\'")}')">🔊 听标准发音 (本地)</button>`;
         el.innerHTML = `
           <div><span class="word-red">${escHtml(d.word)}</span> <span class="sub">[${d.start_s}s – ${d.end_s}s] 发音可疑</span></div>
           <div style="margin-top:6px;"><strong>问题：</strong>${escHtml(d.issue)}</div>
           <div class="sub"><strong>建议：</strong>${escHtml(d.tip)}</div>
           <div style="margin-top:6px;">
             <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 听我刚才原声</button>
-            ${ttsBtn}
+            <button type="button" class="mini-btn" onclick="playReportTts('${(d.word || "").replace(/'/g, "\\'")}', this)">🔊 听标准发音</button>
           </div>`;
       } else if (item.kind === "yellow") {
-        const textToRead = (d.suggested_break || d.phrase || "").replace(/'/g, "\\'");
-        const ttsBtn = (d.tts && d.tts.ok)
-          ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听示范断句</button>`
-          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${textToRead}')">🔊 听示范断句 (本地)</button>`;
         el.innerHTML = `
           <div><strong>🟨 断句与停顿建议</strong> <span class="sub">[${d.start_s}s – ${d.end_s}s]</span></div>
           <div style="margin-top:6px;"><strong>建议断句：</strong>${escHtml(d.suggested_break || d.phrase)}</div>
           <div class="sub">${escHtml(d.issue)}</div>
           <div style="margin-top:6px;">
             <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 回听这段原声</button>
-            ${ttsBtn}
+            <button type="button" class="mini-btn" onclick="playReportTts('${(d.suggested_break || d.phrase || "").replace(/'/g, "\\'")}', this)">🔊 听示范断句</button>
           </div>`;
       } else if (item.kind === "blue") {
         el.innerHTML = `<div><strong>🟦 内容逻辑建议：</strong>${escHtml(d.note || d.issue || "")}</div>`;
@@ -908,16 +936,16 @@
         const res = await fetch("/api/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, voice: document.getElementById("ttsVoice").value }),
+          body: JSON.stringify({ text, voice: reportVoice }),
         });
         const data = await res.json();
         if (data && data.ok && data.url) {
           playUrl(data.url);
         } else {
-          speakStandardFallback(text.replaceAll("**", ""));
+          speakStandardFallback(text, reportVoice);
         }
       } catch (err) {
-        speakStandardFallback(text.replaceAll("**", ""));
+        speakStandardFallback(text, reportVoice);
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = "🔊 听这一段示范"; }
       }
@@ -978,16 +1006,13 @@
       // Pronunciation red words
       const pronEl = document.getElementById("pronFlags");
       pronEl.innerHTML = (r.pronunciation_flags || []).map((p) => {
-        const ttsBtn = (p.tts && p.tts.ok)
-          ? `<button type="button" class="mini-btn" onclick="playUrl('${p.tts.url}')">🔊 听标准发音 (TTS)</button>`
-          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${(p.word || "").replace(/'/g, "\\'")}')">🔊 听标准发音 (本地试听)</button>`;
         return `<div class="seg-box">
           <span class="word-red">${escHtml(p.word)}</span> <span class="sub">[${p.start_s}s – ${p.end_s}s]</span>
           <div style="margin-top:4px;">${escHtml(p.issue)}</div>
           <div class="sub">建议：${escHtml(p.tip)}</div>
           <div>
             <button type="button" class="mini-btn" onclick="playUrl('${p.orig_slice_url}')">🎙️ 听我原声</button>
-            ${ttsBtn}
+            <button type="button" class="mini-btn" onclick="playReportTts('${(p.word || "").replace(/'/g, "\\'")}', this)">🔊 听标准发音</button>
           </div>
         </div>`;
       }).join("") || "<p class='sub'>暂未发现明显发音可疑词。</p>";
@@ -995,15 +1020,11 @@
       // Delivery yellow flags
       const delEl = document.getElementById("deliveryFlags");
       delEl.innerHTML = (r.delivery_flags || []).map((d) => {
-        const textToRead = (d.suggested_break || d.phrase || "").replaceAll("**", "").replace(/'/g, "\\'");
-        const ttsBtn = (d.tts && d.tts.ok)
-          ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听示范断句</button>`
-          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${textToRead}')">🔊 听示范断句 (本地)</button>`;
         return `<div class="phrase-yellow">
           <div><strong>建议重音与断句：</strong>${formatSpokenMarkup(d.suggested_break || d.phrase)}</div>
           <div class="sub">[${d.start_s}s – ${d.end_s}s] ${escHtml(d.issue)}</div>
           <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 回听这段原声</button>
-          ${ttsBtn}
+          <button type="button" class="mini-btn" onclick="playReportTts('${(d.suggested_break || d.phrase || "").replace(/'/g, "\\'")}', this)">🔊 听示范断句</button>
         </div>`;
       }).join("") || "<p class='sub'>断句与节奏良好。</p>";
 

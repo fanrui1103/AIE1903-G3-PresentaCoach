@@ -484,7 +484,8 @@ def step2_analyze_with_audio_llm(
         "3. BE HONEST & SPECIFIC: If the recording sounds like reading a memorized essay, lacks a hook, lacks a conclusion/takeaway, is way too short/long for the target duration, or lacks slide transitions, call it out bluntly and tell the student what to add next round.\n"
         "4. For `word` in pronunciation_flags and `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the UI can highlight it.\n"
         "5. Break the speech into 3 to 5 logical presentation stages in `script_sections` (e.g., Hook/Opening, Point 1, Point 2, Transition/Closing). In `revised`, use `/` for brief 0.5s pauses and `**WORD**` for vocal stress.\n"
-        "6. STRICT JSON VALIDITY: Never put unescaped ASCII double quotes (\") inside any JSON string value (always escape as \\\" or use single quotes ').\n\n"
+        "6. STRICT JSON VALIDITY: Never put unescaped ASCII double quotes (\") inside any JSON string value (always escape as \\\" or use single quotes ').\n"
+        "7. BE THOROUGH, NOT SPARSE: a real rehearsal almost always has several concrete issues worth fixing. List 2-4 pronunciation_flags (specific unclear/mis-stressed words), 2-4 delivery_flags (pacing, pause, emphasis), 2-4 structure_flags (logic, signposting, PPT link), and 1-2 strength_flags. Never invent issues that are not actually there, but do not return empty arrays just to be safe; act like a demanding coach.\n\n"
         f"Topic: {topic or 'Auto-detect from speech (user left blank)'}\n"
         f"Audience: {audience or 'Professor & classmates'}\n"
         f"Target duration: {target_minutes} min | Target speaking speed: {target_speed}\n"
@@ -545,7 +546,7 @@ def step2_analyze_with_audio_llm(
                 ],
             }
         ],
-        "temperature": 0.2,
+        "temperature": 0.1,
         "response_format": {"type": "json_object"},
     }
     headers = {
