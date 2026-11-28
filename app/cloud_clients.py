@@ -51,6 +51,7 @@ def step1_transcribe_and_check(
     topic: str,
     target_minutes: float,
     keywords: str,
+    ppt_outline: str = "",
 ) -> dict:
     """
     Step 1: Transcribe practice audio and identify 0-3 low-confidence / ambiguous
@@ -145,8 +146,9 @@ def step1_transcribe_and_check(
     # Live DashScope Step 1B: use Audio-LLM to align sentences & flag 0-3 uncertain parts
     check_prompt = (
         "You are assisting a presentation rehearsal coach.\n"
-        f"Presentation topic: {topic or 'General presentation'}\n"
-        f"Expected duration: {target_minutes} min | Optional keywords/outline: {keywords or 'None'}\n"
+        f"Presentation topic: {topic or 'Auto-detect from speech'}\n"
+        f"Expected duration: {target_minutes} min | Optional keywords: {keywords or 'None'}\n"
+        f"Extracted PPT slide outline:\n{ppt_outline or 'None'}\n\n"
         f"Measured audio duration: {acoustics.get('duration_s')} s\n"
         f"Verbatim ASR transcript: {verbatim_text}\n\n"
         "Tasks:\n"
@@ -216,6 +218,8 @@ def step2_analyze_with_audio_llm(
     target_minutes: float,
     style_goal: str,
     keywords: str,
+    target_speed: str = "自然适中 (130-160 词/分)",
+    ppt_outline: str = "",
 ) -> dict:
     """
     Step 2: Send original audio + confirmed transcript + local VAD/F0 metrics to
@@ -283,6 +287,18 @@ def step2_analyze_with_audio_llm(
                 f"本次录音实测 {dur:.1f} 秒（目标 {target_minutes} 分钟）。当前开场引入占比较高，建议在 20% 时长内切入痛点与方案。",
                 "从‘搭建服务’跳到‘对比结果’缺少一句话过渡，建议补一句‘To verify this improvement...’。",
             ],
+            "structure_flags": [
+                {
+                    "phrase": "Then we compare different results",
+                    "note": "蓝色结构建议：此处缺少过渡句，建议先说明对比基准（如纯文本 LLM vs Audio-LLM）。",
+                }
+            ],
+            "strength_flags": [
+                {
+                    "phrase": "Hello everyone, today I want to talk about",
+                    "note": "绿色亮点：开场直接点题，语速平稳自然。",
+                }
+            ],
             "critique_content": "内容主线清晰，但引入部分铺垫偏长，缺少一句承上启下的实验动机过渡；如果能直接点出对比基准，说服力会更强。",
             "critique_delivery": f"声学实测有效语音占比 {int(acoustics.get('speech_ratio', 0)*100)}%，长卡顿 {acoustics.get('long_pause_count', 0)} 处。{acoustics.get('tone_note', '')}",
         }
@@ -294,25 +310,34 @@ def step2_analyze_with_audio_llm(
     prompt = (
         "You are PresentaCoach, an expert bilingual presentation coach powered by an Audio-LLM.\n"
         "Listen directly to the attached presentation rehearsal audio AND use the verified transcript & local acoustic measurements below.\n\n"
-        f"Topic: {topic or 'Course presentation'}\n"
+        f"Topic: {topic or 'Auto-detect from speech (user left blank)'}\n"
         f"Audience: {audience or 'Professor & classmates'}\n"
-        f"Target duration: {target_minutes} min | Style goal: {style_goal or 'Natural, clear, engaging'}\n"
-        f"Keywords/Outline: {keywords or 'None'}\n\n"
-        f"Local acoustic metrics (measured by librosa/VAD): {json.dumps(acoustics, ensure_ascii=False)}\n"
+        f"Target duration: {target_minutes} min | Target speaking speed: {target_speed}\n"
+        f"Style goal: {style_goal or 'Natural, clear, engaging'}\n"
+        f"Optional keywords: {keywords or 'None'}\n"
+        f"Extracted PPT slide outline (use slide numbers when commenting on pacing/logic if provided):\n{ppt_outline or 'None'}\n\n"
+        f"Local acoustic metrics (measured by librosa/VAD + actual WPM): {json.dumps(acoustics, ensure_ascii=False)}\n"
         f"Original ASR transcript: {raw_transcript}\n"
         f"User-confirmed transcript: {confirmed_transcript}\n"
         f"User manual corrections (strongest hints of mispronounced words): {json.dumps(user_corrections, ensure_ascii=False)}\n\n"
         "Please diagnose BOTH content/logic AND actual spoken audio delivery (tone, stress, pauses, clarity).\n"
+        "IMPORTANT: For `word` in pronunciation_flags, `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the frontend can highlight it inline.\n"
         "Return ONLY valid JSON with this exact schema (use Simplified Chinese for explanations & critiques, keep English terms/words in English):\n"
         "{\n"
         '  "scores": {"clarity_score": 0-100, "grammar_score": 0-100, "fluency_score": 0-100, "structure_score": 0-100},\n'
         '  "summary": {"top_two_priorities": ["...", "..."], "overall_note": "..."},\n'
         '  "polished_script": "improved natural English script preserving user intent",\n'
         '  "pronunciation_flags": [\n'
-        '    {"word": "exact word", "start_s": 1.2, "end_s": 1.8, "issue": "Chinese explanation", "tip": "Chinese pronunciation tip"}\n'
+        '    {"word": "exact word from transcript", "start_s": 1.2, "end_s": 1.8, "issue": "Chinese explanation", "tip": "Chinese pronunciation tip"}\n'
         '  ],\n'
         '  "delivery_flags": [\n'
-        '    {"phrase": "original phrase", "start_s": 0.0, "end_s": 3.0, "issue": "Chinese note on tone/pause", "suggested_break": "use / to mark pauses"}\n'
+        '    {"phrase": "exact phrase from transcript", "start_s": 0.0, "end_s": 3.0, "issue": "Chinese note on tone/pause", "suggested_break": "use / to mark pauses"}\n'
+        '  ],\n'
+        '  "structure_flags": [\n'
+        '    {"phrase": "exact phrase from transcript", "note": "Chinese content/logic suggestion"}\n'
+        '  ],\n'
+        '  "strength_flags": [\n'
+        '    {"phrase": "exact phrase from transcript", "note": "Chinese praise on strong expression/delivery"}\n'
         '  ],\n'
         '  "grammar_notes": [\n'
         '    {"original": "...", "revised": "...", "reason": "Chinese explanation"}\n'

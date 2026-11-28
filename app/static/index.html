@@ -96,6 +96,34 @@
     .hidden { display: none; }
     table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
     th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; font-size: 0.84rem; }
+    .legend span { padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+    .script-box {
+      background: #fcfbf8; border: 1px solid var(--line); border-radius: 8px;
+      padding: 14px 16px; font-size: 1.02rem; line-height: 1.85;
+    }
+    .hl-red {
+      background: #fdecea; color: #b42318; border-bottom: 2px solid #b42318;
+      padding: 1px 4px; border-radius: 4px; cursor: pointer; font-weight: 600;
+    }
+    .hl-yellow {
+      background: #fff4c2; color: #7a4f01; border-bottom: 2px dashed #e0b422;
+      padding: 1px 3px; border-radius: 4px; cursor: pointer;
+    }
+    .hl-blue {
+      background: #e8f1ff; color: #175cd3; border-bottom: 2px dotted #175cd3;
+      padding: 1px 3px; border-radius: 4px; cursor: pointer;
+    }
+    .hl-green {
+      background: #e8f7ef; color: #1b7a4e; border-bottom: 2px solid #9dd8ba;
+      padding: 1px 3px; border-radius: 4px; cursor: pointer;
+    }
+    .inspector {
+      margin-top: 10px; padding: 12px 14px; border-radius: 8px;
+      border: 1px solid var(--accent); background: #f4f8fd;
+    }
+    .delta-up { color: var(--ok); font-weight: 700; }
+    .delta-down { color: var(--red-ink); font-weight: 700; }
   </style>
 </head>
 <body>
@@ -109,29 +137,62 @@
     </header>
 
     <!-- STEP 1 -->
-    <section class="card">
-      <h2>第 1 步：输入演讲信息与练习录音</h2>
+    <section id="step1Card" class="card">
+      <h2>第 1 步：设置本次目标与输入练习录音</h2>
       <div class="grid-2">
         <div>
-          <label>演讲主题</label>
-          <input id="topic" type="text" value="AIE1903 Speech Coaching System" />
           <div class="grid-2">
             <div>
-              <label>目标时长（分钟）</label>
-              <input id="targetMin" type="number" step="0.5" value="3.0" />
+              <label>目标时长（分钟 · <strong>必选</strong>）</label>
+              <input id="targetMin" type="number" step="0.5" min="0.5" value="3.0" required />
+              <div style="margin:-4px 0 10px;">
+                <button type="button" class="mini-btn dur-chip" data-min="1">1 分钟</button>
+                <button type="button" class="mini-btn dur-chip" data-min="3">3 分钟</button>
+                <button type="button" class="mini-btn dur-chip" data-min="5">5 分钟</button>
+                <button type="button" class="mini-btn dur-chip" data-min="8">8 分钟</button>
+              </div>
             </div>
             <div>
-              <label>目标听众</label>
-              <input id="audience" type="text" value="Professor & classmates" />
+              <label>期望语速（可自由选择）</label>
+              <select id="targetSpeed">
+                <option value="自然适中 (约 130–160 词/分)">自然适中（130–160 词/分）</option>
+                <option value="偏慢清晰 (约 110–130 词/分，适合讲清技术细节)">偏慢清晰（110–130 词/分）</option>
+                <option value="紧凑高效 (约 160+ 词/分，适合限时路演)">紧凑高效（160+ 词/分）</option>
+                <option value="不限制语速">不限制语速</option>
+              </select>
             </div>
           </div>
-          <label>表达风格目标</label>
-          <select id="styleGoal">
-            <option value="学术汇报：清晰、有逻辑、有重点">学术汇报：清晰、有逻辑、有重点</option>
-            <option value="比赛路演：简洁、自然、有感染力">比赛路演：简洁、自然、有感染力</option>
-          </select>
-          <label>可选：PPT 关键词或参考提纲（减少专有名词听错）</label>
-          <textarea id="keywords" rows="2" placeholder="例如：Audio-LLM, Qwen3-Omni, mean-pooling, latency"></textarea>
+
+          <div class="grid-2">
+            <div>
+              <label>表达风格（可自由选择或自定义）</label>
+              <select id="styleGoal">
+                <option value="学术汇报：清晰、有逻辑、有重点">学术汇报：清晰、有逻辑、有重点</option>
+                <option value="比赛路演：简洁、有感染力、突出亮点">比赛路演：简洁、有感染力、突出亮点</option>
+                <option value="课堂展示：通俗自然、互动感强">课堂展示：通俗自然、互动感强</option>
+                <option value="__custom__">自定义风格…</option>
+              </select>
+              <input id="customStyle" class="hidden" type="text" placeholder="输入你想要的风格，例如：幽默生动、英文面试稳重" />
+            </div>
+            <div>
+              <label>演讲主题（可选，不填由 AI 自动总结）</label>
+              <input id="topic" type="text" placeholder="例如：AIE1903 Speech Coaching System" />
+            </div>
+          </div>
+
+          <label>上传 PPT（可选 `.pptx` · 自动提取页码与专业词汇，防听错并对比篇幅）</label>
+          <input id="pptxInput" type="file" accept=".pptx" style="margin-bottom:4px;" />
+          <div id="pptxStatus" class="sub" style="margin-bottom:10px;">未上传 PPT（不上传也能直接练）。</div>
+
+          <details>
+            <summary style="cursor:pointer; font-size:0.88rem; color:var(--accent); font-weight:600;">展开高级补充（听众 / 手动补充关键词或提纲 · 均为可选）</summary>
+            <div style="margin-top:8px;">
+              <label>目标听众（可选）</label>
+              <input id="audience" type="text" placeholder="默认：Professor & classmates" />
+              <label>手动补充关键词或参考提纲（可选）</label>
+              <textarea id="keywords" rows="2" placeholder="例如：Audio-LLM, Qwen3-Omni, mean-pooling, latency"></textarea>
+            </div>
+          </details>
         </div>
 
         <div>
@@ -142,8 +203,8 @@
             <button type="button" id="stopBtn" disabled>停止录音</button>
             <button type="button" id="demoBtn">载入内置英文样例</button>
           </div>
-          <label style="margin-top:8px;">方式 B：上传本地 WAV 音频</label>
-          <input id="fileInput" type="file" accept=".wav,audio/wav" />
+          <label style="margin-top:8px;">方式 B：上传本地录音（支持 `.wav` / `.mp3` / `.m4a` / `.ogg`）</label>
+          <input id="fileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,audio/*" />
           <audio id="mainPlayer" controls></audio>
           <p class="sub" id="audioHint">尚未选择音频。</p>
           <div style="margin-top:12px;">
@@ -174,10 +235,21 @@
 
       <div id="topPriorities" class="note-blue" style="margin-bottom:16px;"></div>
 
+      <div style="margin-bottom:18px;">
+        <h3>整篇讲稿四色内嵌批注（点击任意彩色片段查看详情或对比发音）</h3>
+        <div class="legend">
+          <span style="background:#fdecea;color:#b42318;">红色：发音可疑词（点播原声 vs 标准音）</span>
+          <span style="background:#fff4c2;color:#7a4f01;">黄色：断句与停顿建议</span>
+          <span style="background:#e8f1ff;color:#175cd3;">蓝色：内容逻辑建议</span>
+          <span style="background:#e8f7ef;color:#1b7a4e;">绿色：表达亮点</span>
+        </div>
+        <div id="inlineScriptBox" class="script-box"></div>
+        <div id="inlineInspector" class="inspector hidden"></div>
+      </div>
+
       <div class="grid-2">
         <div>
-          <h3>带批注原稿 & 标准音对比</h3>
-          <p class="sub">红色单词：点击可对比「我的原声」与「标准 TTS 发音」</p>
+          <h3>发音问题词明细（点击对比）</h3>
           <div id="pronFlags"></div>
 
           <h3 style="margin-top:16px;">断句与停顿提示（黄色批注）</h3>
@@ -202,6 +274,18 @@
           <div id="grammarTable"></div>
         </div>
       </div>
+
+      <div style="margin-top:20px; border-top:1px solid var(--line); padding-top:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
+          <h3 style="margin:0;">两次练习前后对比（历史记录）</h3>
+          <button type="button" class="primary" id="retryBtn" style="margin:0;">🎙️ 照着建议再练一遍（保留刚才设置）</button>
+        </div>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
+          <label style="margin:0;">选择用于对比的往期记录：</label>
+          <select id="compareSelect" style="width:auto; min-width:260px; margin:0;"></select>
+        </div>
+        <div id="compareBox" class="seg-box"></div>
+      </div>
     </section>
 
     <audio id="clipPlayer" class="hidden"></audio>
@@ -221,8 +305,51 @@
     let useDemoSample = false;
     let currentStep1 = null;
     let userCorrections = [];
+    let pptOutlineText = "";
     let recState = null;
     let recTimer = null;
+
+    function getSelectedStyle() {
+      const val = document.getElementById("styleGoal").value;
+      if (val === "__custom__") {
+        return document.getElementById("customStyle").value.trim() || "自然清晰";
+      }
+      return val;
+    }
+
+    document.querySelectorAll(".dur-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.getElementById("targetMin").value = btn.getAttribute("data-min");
+      });
+    });
+
+    document.getElementById("styleGoal").addEventListener("change", (e) => {
+      const box = document.getElementById("customStyle");
+      if (e.target.value === "__custom__") box.classList.remove("hidden");
+      else box.classList.add("hidden");
+    });
+
+    document.getElementById("pptxInput").addEventListener("change", async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const st = document.getElementById("pptxStatus");
+      st.textContent = "正在解析 PPT 幻灯片要点...";
+      const form = new FormData();
+      form.append("pptx", f, f.name);
+      try {
+        const res = await fetch("/api/parse_pptx", { method: "POST", body: form });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || res.statusText);
+        pptOutlineText = data.outline_text || "";
+        if (data.keywords && !document.getElementById("keywords").value.trim()) {
+          document.getElementById("keywords").value = data.keywords;
+        }
+        st.innerHTML = `<span style="color:var(--ok);font-weight:600;">已成功提取 ${data.slide_count} 页 PPT 要点与专业词汇</span>（将在分析时自动对照页码）。`;
+      } catch (err) {
+        pptOutlineText = "";
+        st.innerHTML = `<span style="color:var(--red-ink);">PPT 解析失败：${escHtml(err.message)}</span>`;
+      }
+    });
 
     function setStatus(msg) { statusBar.textContent = msg; }
 
@@ -304,15 +431,49 @@
       setStatus("录音完成，可开始分析。");
     });
 
-    document.getElementById("fileInput").addEventListener("change", (e) => {
+    async function convertFileToWav16k(file) {
+      const arrayBuf = await file.arrayBuffer();
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+      await ctx.close();
+      const targetSr = 16000;
+      const len = Math.max(1, Math.ceil(decoded.duration * targetSr));
+      const offline = new OfflineAudioContext(1, len, targetSr);
+      const src = offline.createBufferSource();
+      src.buffer = decoded;
+      src.connect(offline.destination);
+      src.start(0);
+      const rendered = await offline.startRendering();
+      const wavBlob = encodeWav(rendered.getChannelData(0), targetSr);
+      wavBlob.name = file.name.replace(/\.[^.]+$/, "") + ".wav";
+      return wavBlob;
+    }
+
+    document.getElementById("fileInput").addEventListener("change", async (e) => {
       const f = e.target.files[0];
       if (!f) return;
-      currentBlob = f;
       useDemoSample = false;
       mainPlayer.src = URL.createObjectURL(f);
-      audioHint.textContent = "已载入文件：" + f.name;
-      step1Btn.disabled = false;
-      setStatus("音频已载入。");
+      if (f.name.toLowerCase().endsWith(".wav")) {
+        currentBlob = f;
+        audioHint.textContent = "已载入 WAV 文件：" + f.name;
+        step1Btn.disabled = false;
+        setStatus("音频已载入。");
+        return;
+      }
+      step1Btn.disabled = true;
+      audioHint.textContent = "正在浏览器本地转换格式为 16 kHz WAV…";
+      setStatus("正在解码 " + f.name + " …");
+      try {
+        currentBlob = await convertFileToWav16k(f);
+        audioHint.textContent = "已自动转为标准 WAV：" + currentBlob.name;
+        step1Btn.disabled = false;
+        setStatus("格式转换完成，可以开始第 1 步。");
+      } catch (err) {
+        currentBlob = null;
+        audioHint.textContent = "该音频格式暂无法在浏览器解码：" + err.message;
+        setStatus("请换用 WAV / MP3 / M4A 或直接用网页录音。");
+      }
     });
 
     document.getElementById("demoBtn").addEventListener("click", () => {
@@ -325,15 +486,22 @@
     });
 
     step1Btn.addEventListener("click", async () => {
+      const targetMinVal = Number(document.getElementById("targetMin").value);
+      if (!targetMinVal || targetMinVal <= 0) {
+        alert("「目标时长（分钟）」为必选项，请填写或点选一个大于 0 的时长！");
+        document.getElementById("targetMin").focus();
+        return;
+      }
       step1Btn.disabled = true;
       step2Card.classList.add("hidden");
       step3Card.classList.add("hidden");
       setStatus("正在进行本地声学体检 + ASR 转写，请稍候...");
 
       const form = new FormData();
-      form.append("topic", document.getElementById("topic").value);
-      form.append("target_minutes", document.getElementById("targetMin").value);
-      form.append("keywords", document.getElementById("keywords").value);
+      form.append("topic", document.getElementById("topic").value.trim());
+      form.append("target_minutes", String(targetMinVal));
+      form.append("keywords", document.getElementById("keywords").value.trim());
+      form.append("ppt_outline", pptOutlineText);
       if (useDemoSample) {
         form.append("sample_key", "eng_demo");
       } else if (currentBlob) {
@@ -427,11 +595,13 @@
         raw_transcript: currentStep1.asr.raw_transcript,
         confirmed_transcript: document.getElementById("confirmedText").value,
         user_corrections: userCorrections,
-        topic: document.getElementById("topic").value,
-        audience: document.getElementById("audience").value,
+        topic: document.getElementById("topic").value.trim(),
+        audience: document.getElementById("audience").value.trim(),
         target_minutes: Number(document.getElementById("targetMin").value || 3.0),
-        style_goal: document.getElementById("styleGoal").value,
-        keywords: document.getElementById("keywords").value,
+        target_speed: document.getElementById("targetSpeed").value,
+        style_goal: getSelectedStyle(),
+        keywords: document.getElementById("keywords").value.trim(),
+        ppt_outline: pptOutlineText,
       };
 
       try {
@@ -451,6 +621,175 @@
       }
     });
 
+    function escHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    let currentInlineItems = [];
+
+    function renderInlineScript(r) {
+      const text = r.confirmed_transcript || document.getElementById("confirmedText").value || "";
+      const box = document.getElementById("inlineScriptBox");
+      const inspector = document.getElementById("inlineInspector");
+      inspector.classList.add("hidden");
+      currentInlineItems = [];
+
+      // Priority order: red (4) > yellow (3) > blue (2) > green (1)
+      const candidates = [];
+      (r.pronunciation_flags || []).forEach((p) => {
+        if (p.word) candidates.push({ target: p.word, kind: "red", prio: 4, data: p });
+      });
+      (r.delivery_flags || []).forEach((d) => {
+        if (d.phrase) candidates.push({ target: d.phrase.replaceAll("/", "").trim(), kind: "yellow", prio: 3, data: d });
+      });
+      (r.structure_flags || []).forEach((s) => {
+        if (s.phrase) candidates.push({ target: s.phrase, kind: "blue", prio: 2, data: s });
+      });
+      (r.strength_flags || []).forEach((g) => {
+        if (g.phrase) candidates.push({ target: g.phrase, kind: "green", prio: 1, data: g });
+      });
+
+      const lowerText = text.toLowerCase();
+      const ranges = [];
+      candidates.forEach((c) => {
+        const needle = c.target.trim().toLowerCase();
+        if (!needle) return;
+        const idx = lowerText.indexOf(needle);
+        if (idx !== -1) {
+          ranges.push({ start: idx, end: idx + needle.length, kind: c.kind, prio: c.prio, data: c.data });
+        }
+      });
+
+      // Sort by priority desc, then start asc; keep non-overlapping spans
+      ranges.sort((a, b) => (b.prio - a.prio) || (a.start - b.start));
+      const chosen = [];
+      ranges.forEach((cand) => {
+        const overlaps = chosen.some((k) => !(cand.end <= k.start || cand.start >= k.end));
+        if (!overlaps) chosen.push(cand);
+      });
+      chosen.sort((a, b) => a.start - b.start);
+
+      let html = "";
+      let cursor = 0;
+      chosen.forEach((span) => {
+        if (span.start > cursor) {
+          html += escHtml(text.slice(cursor, span.start));
+        }
+        const itemId = currentInlineItems.length;
+        currentInlineItems.push(span);
+        const cls = "hl-" + span.kind;
+        html += `<span class="${cls}" data-hl="${itemId}">${escHtml(text.slice(span.start, span.end))}</span>`;
+        cursor = span.end;
+      });
+      if (cursor < text.length) {
+        html += escHtml(text.slice(cursor));
+      }
+      box.innerHTML = html || escHtml(text);
+
+      box.querySelectorAll("[data-hl]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const item = currentInlineItems[Number(el.getAttribute("data-hl"))];
+          if (!item) return;
+          showInspector(item);
+        });
+      });
+    }
+
+    function showInspector(item) {
+      const el = document.getElementById("inlineInspector");
+      const d = item.data;
+      if (item.kind === "red") {
+        const ttsBtn = (d.tts && d.tts.ok)
+          ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听标准发音 (TTS)</button>`
+          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${(d.word || "").replace(/'/g, "\\'")}')">🔊 听标准发音 (本地)</button>`;
+        el.innerHTML = `
+          <div><span class="word-red">${escHtml(d.word)}</span> <span class="sub">[${d.start_s}s – ${d.end_s}s] 发音可疑</span></div>
+          <div style="margin-top:6px;"><strong>问题：</strong>${escHtml(d.issue)}</div>
+          <div class="sub"><strong>建议：</strong>${escHtml(d.tip)}</div>
+          <div style="margin-top:6px;">
+            <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 听我刚才原声</button>
+            ${ttsBtn}
+          </div>`;
+      } else if (item.kind === "yellow") {
+        const textToRead = (d.suggested_break || d.phrase || "").replace(/'/g, "\\'");
+        const ttsBtn = (d.tts && d.tts.ok)
+          ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听示范断句</button>`
+          : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${textToRead}')">🔊 听示范断句 (本地)</button>`;
+        el.innerHTML = `
+          <div><strong>🟨 断句与停顿建议</strong> <span class="sub">[${d.start_s}s – ${d.end_s}s]</span></div>
+          <div style="margin-top:6px;"><strong>建议断句：</strong>${escHtml(d.suggested_break || d.phrase)}</div>
+          <div class="sub">${escHtml(d.issue)}</div>
+          <div style="margin-top:6px;">
+            <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 回听这段原声</button>
+            ${ttsBtn}
+          </div>`;
+      } else if (item.kind === "blue") {
+        el.innerHTML = `<div><strong>🟦 内容逻辑建议：</strong>${escHtml(d.note || d.issue || "")}</div>`;
+      } else {
+        el.innerHTML = `<div><strong>🟩 表达亮点：</strong>${escHtml(d.note || d.reason || "")}</div>`;
+      }
+      el.classList.remove("hidden");
+    }
+
+    function fmtDelta(curr, prev, unit, lowerIsBetter = false) {
+      if (curr == null || prev == null) return "—";
+      const diff = curr - prev;
+      if (Math.abs(diff) < 1e-6) return `持平 (0${unit})`;
+      const improved = lowerIsBetter ? diff < 0 : diff > 0;
+      const sign = diff > 0 ? "+" : "";
+      const val = Number.isInteger(diff) ? diff : diff.toFixed(1);
+      return `<span class="${improved ? "delta-up" : "delta-down"}">${sign}${val}${unit} ${improved ? "✅" : "⚠️"}</span>`;
+    }
+
+    function renderComparison(curr, prev) {
+      const box = document.getElementById("compareBox");
+      if (!prev) {
+        box.innerHTML = "<p class='sub'>这是第一条记录！再录一遍并生成报告，就能在这里看到前后对比进步幅度。</p>";
+        return;
+      }
+      const cSc = curr.scores || {};
+      const pSc = prev.scores || {};
+      box.innerHTML = `
+        <table>
+          <tr><th>对比指标</th><th>往期记录 (${escHtml(prev.timestamp)})</th><th>本次练习 (${escHtml(curr.timestamp)})</th><th>变化幅度</th></tr>
+          <tr><td>总时长</td><td>${prev.duration_s} s</td><td>${curr.duration_s} s</td><td>${fmtDelta(curr.duration_s, prev.duration_s, "s", false)}</td></tr>
+          <tr><td>实测语速</td><td>${prev.actual_wpm ?? "—"} 词/分</td><td>${curr.actual_wpm ?? "—"} 词/分</td><td>${fmtDelta(curr.actual_wpm, prev.actual_wpm, " 词/分", false)}</td></tr>
+          <tr><td>有效发声占比</td><td>${Math.round((prev.speech_ratio || 0) * 100)}%</td><td>${Math.round((curr.speech_ratio || 0) * 100)}%</td><td>${fmtDelta(Math.round((curr.speech_ratio || 0) * 100), Math.round((prev.speech_ratio || 0) * 100), "%", false)}</td></tr>
+          <tr><td>长停顿（≥1.2s）</td><td>${prev.long_pause_count} 处</td><td>${curr.long_pause_count} 处</td><td>${fmtDelta(curr.long_pause_count, prev.long_pause_count, " 处", true)}</td></tr>
+          <tr><td>F0 音高起伏</td><td>${prev.f0_std_hz ?? "—"} Hz</td><td>${curr.f0_std_hz ?? "—"} Hz</td><td>${fmtDelta(curr.f0_std_hz, prev.f0_std_hz, " Hz", false)}</td></tr>
+          <tr><td>发音清晰度分</td><td>${pSc.clarity_score ?? "—"}</td><td>${cSc.clarity_score ?? "—"}</td><td>${fmtDelta(cSc.clarity_score, pSc.clarity_score, " 分", false)}</td></tr>
+          <tr><td>语法正确度分</td><td>${pSc.grammar_score ?? "—"}</td><td>${cSc.grammar_score ?? "—"}</td><td>${fmtDelta(cSc.grammar_score, pSc.grammar_score, " 分", false)}</td></tr>
+          <tr><td>流利度与表现分</td><td>${pSc.fluency_score ?? "—"}</td><td>${cSc.fluency_score ?? "—"}</td><td>${fmtDelta(cSc.fluency_score, pSc.fluency_score, " 分", false)}</td></tr>
+          <tr><td>内容与结构分</td><td>${pSc.structure_score ?? "—"}</td><td>${cSc.structure_score ?? "—"}</td><td>${fmtDelta(cSc.structure_score, pSc.structure_score, " 分", false)}</td></tr>
+        </table>
+      `;
+    }
+
+    async function loadAndRenderHistory(currEntry) {
+      const sel = document.getElementById("compareSelect");
+      try {
+        const res = await fetch("/api/history");
+        const data = await res.json();
+        const items = (data.items || []).filter(x => !currEntry || x.id !== currEntry.id);
+        if (!items.length) {
+          sel.innerHTML = "<option value=''>暂无往期记录</option>";
+          renderComparison(currEntry, null);
+          return;
+        }
+        sel.innerHTML = items.map((it, idx) =>
+          `<option value="${idx}">${escHtml(it.timestamp)} · ${escHtml(it.topic)} (${it.duration_s}s)</option>`
+        ).join("");
+        renderComparison(currEntry, items[0]);
+        sel.onchange = () => renderComparison(currEntry, items[Number(sel.value)]);
+      } catch (err) {
+        document.getElementById("compareBox").innerHTML = `<p class="sub">读取历史记录失败：${err.message}</p>`;
+      }
+    }
+
     function renderStep3(r) {
       const sc = r.scores || {};
       document.getElementById("scoreGrid").innerHTML = `
@@ -461,21 +800,23 @@
       `;
 
       const sum = r.summary || {};
-      const pri = (sum.top_two_priorities || []).map(x => `<li>${x}</li>`).join("");
+      const pri = (sum.top_two_priorities || []).map(x => `<li>${escHtml(x)}</li>`).join("");
       document.getElementById("topPriorities").innerHTML =
-        `<strong>本次最值得改的两件事（模型：${r.model_used || ""}）：</strong><ol style="margin:6px 0 4px;">${pri}</ol>` +
-        `<div class="sub">${sum.overall_note || ""}</div>`;
+        `<strong>本次最值得改的两件事（模型：${escHtml(r.model_used || "")}）：</strong><ol style="margin:6px 0 4px;">${pri}</ol>` +
+        `<div class="sub">${escHtml(sum.overall_note || "")}</div>`;
+
+      renderInlineScript(r);
 
       // Pronunciation red words
       const pronEl = document.getElementById("pronFlags");
-      pronEl.innerHTML = (r.pronunciation_flags || []).map((p, i) => {
+      pronEl.innerHTML = (r.pronunciation_flags || []).map((p) => {
         const ttsBtn = (p.tts && p.tts.ok)
           ? `<button type="button" class="mini-btn" onclick="playUrl('${p.tts.url}')">🔊 听标准发音 (TTS)</button>`
           : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${(p.word || "").replace(/'/g, "\\'")}')">🔊 听标准发音 (本地试听)</button>`;
         return `<div class="seg-box">
-          <span class="word-red">${p.word}</span> <span class="sub">[${p.start_s}s – ${p.end_s}s]</span>
-          <div style="margin-top:4px;">${p.issue}</div>
-          <div class="sub">建议：${p.tip}</div>
+          <span class="word-red">${escHtml(p.word)}</span> <span class="sub">[${p.start_s}s – ${p.end_s}s]</span>
+          <div style="margin-top:4px;">${escHtml(p.issue)}</div>
+          <div class="sub">建议：${escHtml(p.tip)}</div>
           <div>
             <button type="button" class="mini-btn" onclick="playUrl('${p.orig_slice_url}')">🎙️ 听我原声</button>
             ${ttsBtn}
@@ -491,8 +832,8 @@
           ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听示范断句</button>`
           : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${textToRead}')">🔊 听示范断句 (本地)</button>`;
         return `<div class="phrase-yellow">
-          <div><strong>建议断句：</strong>${d.suggested_break || d.phrase}</div>
-          <div class="sub">[${d.start_s}s – ${d.end_s}s] ${d.issue}</div>
+          <div><strong>建议断句：</strong>${escHtml(d.suggested_break || d.phrase)}</div>
+          <div class="sub">[${d.start_s}s – ${d.end_s}s] ${escHtml(d.issue)}</div>
           <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 回听这段原声</button>
           ${ttsBtn}
         </div>`;
@@ -503,27 +844,45 @@
       const ac = r.acoustics || {};
       const pauseText = (ac.pauses || []).map(p => `${p.start_s}s–${p.end_s}s (${p.duration_s}s)`).join("；") || "无明显卡顿";
       document.getElementById("acousticDetail").innerHTML =
-        `<div>总时长：<strong>${ac.duration_s}s</strong> | 有效发声：<strong>${ac.speech_s}s</strong> (${Math.round((ac.speech_ratio||0)*100)}%)</div>` +
+        `<div>总时长：<strong>${ac.duration_s}s</strong> | 实测语速：<strong>${ac.actual_wpm ?? "—"} 词/分</strong> | 有效发声：<strong>${ac.speech_s}s</strong> (${Math.round((ac.speech_ratio||0)*100)}%)</div>` +
         `<div>F0 音高均值：<strong>${ac.f0_mean_hz ?? "—"} Hz</strong> | 起伏标准差：<strong>${ac.f0_std_hz ?? "—"} Hz</strong></div>` +
-        `<div class="sub" style="margin-top:4px;">${ac.tone_note || ""}</div>` +
-        `<div class="sub" style="margin-top:4px;">检出停顿（≥0.55s）：${pauseText}</div>`;
+        `<div class="sub" style="margin-top:4px;">${escHtml(ac.tone_note || "")}</div>` +
+        `<div class="sub" style="margin-top:4px;">检出停顿（≥0.55s）：${escHtml(pauseText)}</div>`;
 
-      document.getElementById("critiqueContent").innerHTML = `<strong>内容逻辑锐评：</strong><br>${r.critique_content || ""}`;
-      document.getElementById("critiqueDelivery").innerHTML = `<strong>Pre 表现锐评：</strong><br>${r.critique_delivery || ""}`;
+      document.getElementById("critiqueContent").innerHTML = `<strong>内容逻辑锐评：</strong><br>${escHtml(r.critique_content || "")}`;
+      document.getElementById("critiqueDelivery").innerHTML = `<strong>Pre 表现锐评：</strong><br>${escHtml(r.critique_delivery || "")}`;
 
       document.getElementById("structureList").innerHTML =
-        "<ul>" + (r.structure_feedback || []).map(s => `<li>${s}</li>`).join("") + "</ul>";
+        "<ul>" + (r.structure_feedback || []).map(s => `<li>${escHtml(s)}</li>`).join("") + "</ul>";
 
       const gRows = (r.grammar_notes || []).map(g =>
-        `<tr><td>${g.original}</td><td><strong>${g.revised}</strong></td><td>${g.reason}</td></tr>`
+        `<tr><td>${escHtml(g.original)}</td><td><strong>${escHtml(g.revised)}</strong></td><td>${escHtml(g.reason)}</td></tr>`
       ).join("");
       document.getElementById("grammarTable").innerHTML = gRows
         ? `<table><tr><th>原句</th><th>修改建议</th><th>理由</th></tr>${gRows}</table>`
         : "";
 
+      loadAndRenderHistory(r.history_entry);
+
       step3Card.classList.remove("hidden");
       step3Card.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+
+    document.getElementById("retryBtn").addEventListener("click", () => {
+      currentBlob = null;
+      useDemoSample = false;
+      currentStep1 = null;
+      userCorrections = [];
+      mainPlayer.removeAttribute("src");
+      mainPlayer.load();
+      document.getElementById("fileInput").value = "";
+      step1Btn.disabled = true;
+      step2Card.classList.add("hidden");
+      step3Card.classList.add("hidden");
+      audioHint.textContent = "已保留你的时长、语速、风格和 PPT 设置，请直接开始新一轮录音！";
+      setStatus("准备就绪，可开始第 2 遍练习录音。");
+      document.getElementById("step1Card").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   </script>
 </body>
 </html>

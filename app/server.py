@@ -14,17 +14,43 @@ from cloud_clients import (
     step2_analyze_with_audio_llm,
     synthesize_tts_clip,
 )
+from pptx_parser import parse_pptx_bytes
 from config import (
     HOST,
     MIDTERM_ENG_SAMPLE,
     PORT,
     RECORDINGS_DIR,
+    RESULTS_DIR,
     STATIC_DIR,
     TTS_CACHE_DIR,
     ensure_dirs,
     get_api_key,
     get_model_names,
 )
+
+HISTORY_FILE = RESULTS_DIR / "practice_history.jsonl"
+
+
+def _load_history(limit: int = 20) -> list[dict]:
+    if not HISTORY_FILE.is_file():
+        return []
+    items: list[dict] = []
+    for line in HISTORY_FILE.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            items.append(json.loads(line))
+        except Exception:
+            continue
+    items.reverse()
+    return items[:limit]
+
+
+def _append_history(entry: dict) -> None:
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    with HISTORY_FILE.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
 def _safe_name(name: str, default: str = "rehearsal.wav") -> str:
@@ -86,8 +112,13 @@ class Handler(BaseHTTPRequestHandler):
                     "models": get_model_names(),
                     "has_demo_sample": MIDTERM_ENG_SAMPLE.is_file(),
                     "recordings": files,
+                    "history_count": len(_load_history(100)),
                 },
             )
+            return
+
+        if path == "/api/history":
+            self._json(200, {"items": _load_history(20)})
             return
 
         if path == "/sample-audio/eng_demo":
@@ -138,6 +169,28 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = urlparse(self.path).path
 
+        if path == "/api/parse_pptx":
+            env = {
+                "REQUEST_METHOD": "POST",
+                "CONTENT_TYPE": self.headers.get("Content-Type", ""),
+                "CONTENT_LENGTH": self.headers.get("Content-Length", "0"),
+            }
+            form = cgi.FieldStorage(fp=self.rfile, headers=self.headers, environ=env)
+            if "pptx" not in form:
+                self._json(400, {"error": "missing pptx file"})
+                return
+            raw = form["pptx"].file.read()
+            if not raw:
+                self._json(400, {"error": "empty pptx file"})
+                return
+            try:
+                parsed_ppt = parse_pptx_bytes(raw)
+            except Exception as exc:
+                self._json(400, {"error": f"could not parse .pptx: {exc}"})
+                return
+            self._json(200, parsed_ppt)
+            return
+
         if path == "/api/step1_transcribe":
             env = {
                 "REQUEST_METHOD": "POST",
@@ -148,6 +201,7 @@ class Handler(BaseHTTPRequestHandler):
             topic = str(form.getfirst("topic") or "")
             target_minutes = float(form.getfirst("target_minutes") or 5.0)
             keywords = str(form.getfirst("keywords") or "")
+            ppt_outline = str(form.getfirst("ppt_outline") or "")
             sample_key = str(form.getfirst("sample_key") or "")
 
             if sample_key == "eng_demo":
@@ -185,6 +239,7 @@ class Handler(BaseHTTPRequestHandler):
                     topic=topic,
                     target_minutes=target_minutes,
                     keywords=keywords,
+                    ppt_outline=ppt_outline,
                 )
             except Exception as exc:
                 self._json(500, {"error": str(exc)})
@@ -222,17 +277,29 @@ class Handler(BaseHTTPRequestHandler):
 
             try:
                 acoustics = analyze_acoustics(wav_path)
+                confirmed_text = str(req.get("confirmed_transcript") or "")
+                word_count = len([w for w in confirmed_text.split() if w.strip()])
+                dur_s = float(acoustics.get("duration_s") or 0.0)
+                speech_s = float(acoustics.get("speech_s") or 0.0)
+                acoustics["word_count"] = word_count
+                acoustics["actual_wpm"] = round(word_count / (dur_s / 60.0), 1) if dur_s > 0 else 0.0
+                acoustics["articulation_wpm"] = round(word_count / (speech_s / 60.0), 1) if speech_s > 0 else 0.0
+
+                target_speed = str(req.get("target_speed") or "自然适中 (130-160 词/分)")
+                ppt_outline = str(req.get("ppt_outline") or "")
                 report = step2_analyze_with_audio_llm(
                     wav_path=wav_path,
                     acoustics=acoustics,
                     raw_transcript=str(req.get("raw_transcript") or ""),
-                    confirmed_transcript=str(req.get("confirmed_transcript") or ""),
+                    confirmed_transcript=confirmed_text,
                     user_corrections=list(req.get("user_corrections") or []),
                     topic=str(req.get("topic") or ""),
                     audience=str(req.get("audience") or ""),
                     target_minutes=float(req.get("target_minutes") or 5.0),
                     style_goal=str(req.get("style_goal") or ""),
                     keywords=str(req.get("keywords") or ""),
+                    target_speed=target_speed,
+                    ppt_outline=ppt_outline,
                 )
 
                 # Attach original slice URL + TTS standard audio URL for flagged words & phrases
@@ -259,6 +326,26 @@ class Handler(BaseHTTPRequestHandler):
 
                 report["acoustics"] = acoustics
                 report["audio_id"] = audio_id
+                report["confirmed_transcript"] = str(req.get("confirmed_transcript") or "")
+
+                history_entry = {
+                    "id": f"{time.strftime('%Y%m%d_%H%M%S')}_{audio_id}",
+                    "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "topic": str(req.get("topic") or "自动识别主题"),
+                    "audio_id": audio_id,
+                    "mode": report.get("mode", ""),
+                    "duration_s": acoustics.get("duration_s", 0.0),
+                    "speech_ratio": acoustics.get("speech_ratio", 0.0),
+                    "actual_wpm": acoustics.get("actual_wpm", 0.0),
+                    "long_pause_count": acoustics.get("long_pause_count", 0),
+                    "f0_mean_hz": acoustics.get("f0_mean_hz"),
+                    "f0_std_hz": acoustics.get("f0_std_hz"),
+                    "scores": report.get("scores", {}),
+                    "pronunciation_flag_count": len(report.get("pronunciation_flags", [])),
+                    "top_priority": (report.get("summary", {}).get("top_two_priorities") or [""])[0],
+                }
+                _append_history(history_entry)
+                report["history_entry"] = history_entry
             except Exception as exc:
                 self._json(500, {"error": str(exc)})
                 return
