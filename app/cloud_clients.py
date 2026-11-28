@@ -594,17 +594,23 @@ def step2_analyze_with_audio_llm(
     return parsed
 
 
-def synthesize_tts_clip(text: str, prefix: str = "word") -> dict:
+TTS_VOICE_MAP = {"female": "Cherry", "male": "Ethan"}
+
+
+def synthesize_tts_clip(text: str, prefix: str = "word", voice: str = "female") -> dict:
     """
     Generate a standard pronunciation audio clip via DashScope TTS API.
-    Caches by text hash so repeated words do not cost extra API credits.
+    `voice` selects the demo speaker ("female" / "male"). Caches by voice +
+    text hash so repeated words do not cost extra API credits and the two
+    voices never collide in the cache.
     """
     clean_text = " ".join((text or "").replace("/", " ").replace("**", "").replace("__", "").split())
     if not clean_text:
         return {"ok": False, "url": "", "note": "empty text"}
+    voice_name = TTS_VOICE_MAP.get(str(voice or "female"), TTS_VOICE_MAP["female"])
 
     TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.md5(clean_text.encode("utf-8")).hexdigest()[:12]
+    digest = hashlib.md5(f"{voice_name}:{clean_text}".encode("utf-8")).hexdigest()[:12]
     out_wav = TTS_CACHE_DIR / f"{prefix}_{digest}.wav"
     out_mp3 = TTS_CACHE_DIR / f"{prefix}_{digest}.mp3"
     if out_wav.is_file():
@@ -629,7 +635,7 @@ def synthesize_tts_clip(text: str, prefix: str = "word") -> dict:
     }
     payload = {
         "model": models["tts"],
-        "input": {"text": clean_text, "voice": "Cherry", "language_type": "English"},
+        "input": {"text": clean_text, "voice": voice_name, "language_type": "English"},
     }
     try:
         resp = requests.post(tts_url, headers=headers, json=payload, timeout=45)

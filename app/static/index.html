@@ -148,6 +148,13 @@
     .pause-slash {
       color: var(--accent); font-weight: 800; padding: 0 3px;
     }
+    .drop-zone {
+      border: 2px dashed var(--line); border-radius: 10px; padding: 14px 12px;
+      text-align: center; cursor: pointer; transition: border-color .15s, background .15s;
+      background: #fcfbf8; margin-bottom: 8px;
+    }
+    .drop-zone.drag-over { border-color: var(--accent); background: #eef5ff; }
+    .drop-hint { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
   </style>
 </head>
 <body>
@@ -220,6 +227,13 @@
         </div>
 
         <div>
+          <div style="margin-bottom:12px;">
+            <label>示范音色（男声 / 女声）</label>
+            <select id="ttsVoice">
+              <option value="female">女声（Cherry）</option>
+              <option value="male">男声（Ethan）</option>
+            </select>
+          </div>
           <label>方式 A：直接录音（浏览器麦克风）</label>
           <div id="recMeter"><span class="dot"></span><span>录音中 · <span id="recTime">0.0</span> s</span></div>
           <div>
@@ -227,8 +241,11 @@
             <button type="button" id="stopBtn" disabled>停止录音</button>
             <button type="button" id="demoBtn">载入内置英文样例</button>
           </div>
-          <label style="margin-top:8px;">方式 B：上传本地录音（支持 `.wav` / `.mp3` / `.m4a` / `.ogg`）</label>
-          <input id="fileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,audio/*" />
+          <label style="margin-top:8px;">方式 B：上传本地录音（点击选择，或直接把文件拖进来）</label>
+          <div id="dropZone" class="drop-zone">
+            <input id="fileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,audio/*" />
+            <div class="drop-hint">拖拽音频文件到此处即可载入</div>
+          </div>
           <audio id="mainPlayer" controls></audio>
           <p class="sub" id="audioHint">尚未选择音频。</p>
           <div style="margin-top:12px;">
@@ -481,8 +498,7 @@
       return wavBlob;
     }
 
-    document.getElementById("fileInput").addEventListener("change", async (e) => {
-      const f = e.target.files[0];
+    async function handleAudioFile(f) {
       if (!f) return;
       useDemoSample = false;
       mainPlayer.src = URL.createObjectURL(f);
@@ -506,6 +522,27 @@
         audioHint.textContent = "该音频格式暂无法在浏览器解码：" + err.message;
         setStatus("请换用 WAV / MP3 / M4A 或直接用网页录音。");
       }
+    }
+
+    document.getElementById("fileInput").addEventListener("change", (e) => handleAudioFile(e.target.files[0]));
+
+    const dropZone = document.getElementById("dropZone");
+    ["dragenter", "dragover"].forEach((evt) => {
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation(); dropZone.classList.add("drag-over");
+      });
+    });
+    ["dragleave", "drop"].forEach((evt) => {
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation(); dropZone.classList.remove("drag-over");
+      });
+    });
+    dropZone.addEventListener("drop", (e) => {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleAudioFile(f);
+    });
+    dropZone.addEventListener("click", (e) => {
+      if (e.target !== document.getElementById("fileInput")) document.getElementById("fileInput").click();
     });
 
     document.getElementById("demoBtn").addEventListener("click", () => {
@@ -613,6 +650,14 @@
       const u = new SpeechSynthesisUtterance(text.replaceAll("/", " "));
       u.lang = "en-US";
       u.rate = 0.92;
+      const want = (document.getElementById("ttsVoice") || {}).value;
+      const enVoices = (window.speechSynthesis.getVoices() || []).filter((v) => v.lang.toLowerCase().startsWith("en"));
+      if (enVoices.length) {
+        const pick = want === "male"
+          ? enVoices.find((v) => /male|david|mark|daniel|fred/i.test(v.name))
+          : enVoices.find((v) => /female|zira|samantha|victoria|karen|susan/i.test(v.name));
+        if (pick) u.voice = pick;
+      }
       window.speechSynthesis.speak(u);
     }
 
@@ -632,6 +677,7 @@
         audience: document.getElementById("audience").value.trim(),
         target_minutes: Number(document.getElementById("targetMin").value || 3.0),
         target_speed: document.getElementById("targetSpeed").value,
+        tts_voice: document.getElementById("ttsVoice").value,
         style_goal: getSelectedStyle(),
         keywords: document.getElementById("keywords").value.trim(),
         ppt_outline: pptOutlineText,
@@ -839,7 +885,7 @@
         const res = await fetch("/api/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, voice: document.getElementById("ttsVoice").value }),
         });
         const data = await res.json();
         if (data && data.ok && data.url) {
