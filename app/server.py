@@ -10,6 +10,7 @@ import soundfile as sf
 
 from acoustic_metrics import analyze_acoustics, load_mono_16k, slice_wav_bytes
 from cloud_clients import (
+    _locate_flag_time,
     step1_transcribe_and_check,
     step2_analyze_with_audio_llm,
     synthesize_tts_clip,
@@ -279,6 +280,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 acoustics = analyze_acoustics(wav_path)
                 confirmed_text = str(req.get("confirmed_transcript") or "")
+                segments = list(req.get("segments") or [])
                 word_count = len([w for w in confirmed_text.split() if w.strip()])
                 dur_s = float(acoustics.get("duration_s") or 0.0)
                 speech_s = float(acoustics.get("speech_s") or 0.0)
@@ -335,6 +337,12 @@ class Handler(BaseHTTPRequestHandler):
 
                 # Attach original slice URL + TTS standard audio URL for flagged words & phrases
                 for item in report.get("pronunciation_flags", []):
+                    loc = _locate_flag_time(
+                        str(item.get("word") or ""), confirmed_text, segments,
+                        float(item["start_s"]) if item.get("start_s") is not None else None,
+                    )
+                    if loc:
+                        item["start_s"], item["end_s"] = round(loc[0], 2), round(loc[1], 2)
                     s = float(item.get("start_s", 0.0))
                     e = float(item.get("end_s", s + 0.8))
                     item["orig_slice_url"] = (
@@ -344,10 +352,16 @@ class Handler(BaseHTTPRequestHandler):
                     item["tts"] = tts_info
 
                 for item in report.get("delivery_flags", []):
+                    loc = _locate_flag_time(
+                        str(item.get("phrase") or ""), confirmed_text, segments,
+                        float(item["start_s"]) if item.get("start_s") is not None else None,
+                    )
+                    if loc:
+                        item["start_s"], item["end_s"] = round(loc[0], 2), round(loc[1], 2)
                     s = float(item.get("start_s", 0.0))
                     e = float(item.get("end_s", s + 2.0))
                     item["orig_slice_url"] = (
-                        f"/slice-audio?file={audio_id}&start={max(0.0, s):.2f}&end={e:.2f}"
+                        f"/slice-audio?file={audio_id}&start={max(0.0, s - 0.1):.2f}&end={e + 0.25:.2f}"
                     )
                     tts_info = synthesize_tts_clip(
                         str(item.get("suggested_break") or item.get("phrase") or ""),

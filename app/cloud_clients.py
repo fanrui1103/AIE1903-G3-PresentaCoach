@@ -4,6 +4,8 @@ import hashlib
 import json
 import re
 import time
+from difflib import SequenceMatcher
+from math import isclose, isfinite
 from pathlib import Path
 
 import requests
@@ -122,6 +124,81 @@ def _realign_segments_to_acoustics(segments: list[dict], acoustics: dict) -> lis
         seg["end_s"] = round(end_t, 1)
         cur_t = end_t
     return segments
+
+
+def _norm_text(s: str) -> str:
+    return " ".join(str(s or "").lower().split())
+
+
+def _locate_flag_time(
+    text: str,
+    confirmed_transcript: str,
+    segments: list[dict],
+    timestamp_hint: float | None,
+) -> tuple[float, float] | None:
+    """Estimate a flag's position within its original VAD-aligned sentences."""
+    needle = _norm_text(text)
+    confirmed = _norm_text(confirmed_transcript)
+    if not needle or not segments:
+        return None
+
+    # Match whole words and allow an occurrence to share words with another phrase.
+    pattern = rf"(?=(?<!\w)({re.escape(needle)})(?!\w))"
+    matches = list(re.finditer(pattern, confirmed))
+    if not matches:
+        return None
+
+    original_parts = []
+    spans = []
+    cursor = 0
+    for segment in segments:
+        sentence = _norm_text(segment.get("text"))
+        if not sentence:
+            continue
+        start_s = float(segment["start_s"])
+        end_s = float(segment["end_s"])
+        end = cursor + len(sentence)
+        original_parts.append(sentence)
+        if 0 <= start_s < end_s and isfinite(end_s):
+            spans.append((cursor, end, start_s, end_s))
+        cursor = end + 1
+
+    original = " ".join(original_parts)
+    edits = SequenceMatcher(None, original, confirmed, autojunk=False).get_opcodes()
+
+    def time_at(position: int, *, end_boundary: bool) -> float | None:
+        for tag, old_start, old_end, new_start, new_end in edits:
+            if not new_start <= position < new_end:
+                continue
+            if tag == "insert":
+                return None
+            offset = position - new_start + int(end_boundary)
+            original_position = old_start + offset * (old_end - old_start) / (new_end - new_start)
+            for left, right, start_s, end_s in spans:
+                if tag == "replace" and not left <= old_start < old_end <= right:
+                    continue
+                inside = left < original_position <= right if end_boundary else left <= original_position < right
+                if inside:
+                    return start_s + (original_position - left) / (right - left) * (end_s - start_s)
+            return None
+        return None
+
+    candidates = []
+    for match in matches:
+        start_s = time_at(match.start(1), end_boundary=False)
+        end_s = time_at(match.end(1) - 1, end_boundary=True)
+        if start_s is None or end_s is None or end_s <= start_s:
+            return None
+        candidates.append((start_s, end_s))
+
+    if len(candidates) == 1:
+        return candidates[0]
+    if timestamp_hint is None or not isfinite(timestamp_hint) or timestamp_hint < 0:
+        return None
+    ranked = sorted(candidates, key=lambda bounds: abs(bounds[0] - timestamp_hint))
+    if isclose(abs(ranked[0][0] - timestamp_hint), abs(ranked[1][0] - timestamp_hint), abs_tol=0.01):
+        return None
+    return ranked[0]
 
 
 def step1_transcribe_and_check(
