@@ -124,6 +124,30 @@
     }
     .delta-up { color: var(--ok); font-weight: 700; }
     .delta-down { color: var(--red-ink); font-weight: 700; }
+    .section-card {
+      border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+      margin-bottom: 12px; background: #fcfbf9;
+    }
+    .section-hdr {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 8px; margin-bottom: 8px;
+    }
+    .section-title { font-weight: 700; color: var(--accent); font-size: 0.98rem; }
+    .orig-col {
+      background: #fff; border: 1px solid #e6e0d4; border-radius: 6px;
+      padding: 10px 12px; font-size: 0.93rem; color: var(--muted);
+    }
+    .rev-col {
+      background: #f2f8f5; border: 1px solid #b8decb; border-radius: 6px;
+      padding: 10px 12px; font-size: 0.98rem; line-height: 1.7;
+    }
+    .stress-word {
+      background: #fff2b2; color: #7a4f01; padding: 0 4px; border-radius: 4px;
+      font-weight: 700;
+    }
+    .pause-slash {
+      color: var(--accent); font-weight: 800; padding: 0 3px;
+    }
   </style>
 </head>
 <body>
@@ -227,57 +251,65 @@
       <button type="button" class="good" id="step2Btn">确认无误，生成诊断报告与标准发音</button>
     </section>
 
-    <!-- STEP 3 -->
+    <!-- STEP 3 (方案 A：诊断总览 -> 分段对照改稿 & 四色批注 -> 分项打磨 -> 对比复练) -->
     <section id="step3Card" class="card hidden">
-      <h2>第 3 步：PresentaCoach 双维度诊断报告</h2>
+      <h2>第 3 步：PresentaCoach 实战改稿与诊断报告</h2>
 
-      <div class="grid-4" id="scoreGrid" style="margin-bottom:16px;"></div>
+      <!-- 第 1 层：总分 + 教练直白总结 + 双维度锐评 -->
+      <div class="grid-4" id="scoreGrid" style="margin-bottom:14px;"></div>
 
-      <div id="topPriorities" class="note-blue" style="margin-bottom:16px;"></div>
+      <div id="topPriorities" class="note-blue" style="margin-bottom:14px;"></div>
 
-      <div style="margin-bottom:18px;">
-        <h3>整篇讲稿四色内嵌批注（点击任意彩色片段查看详情或对比发音）</h3>
+      <div class="grid-2" style="margin-bottom:18px;">
+        <div id="critiqueContent" class="note-blue" style="margin:0;"></div>
+        <div id="critiqueDelivery" class="phrase-yellow" style="margin:0;"></div>
+      </div>
+
+      <!-- 第 2 层：主角区 — 分段对照改稿 + 原稿四色内嵌批注 -->
+      <div style="margin-bottom:20px; border-top:1px solid var(--line); padding-top:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <h3 style="margin:0;">一、逐段对照改稿（可直接照着念上台）</h3>
+          <span class="sub">标记说明：<span class="pause-slash">/</span> = 停顿半秒换气 &nbsp;|&nbsp; <span class="stress-word">高亮词</span> = 上台重读强调</span>
+        </div>
+        <div id="scriptSectionsBox"></div>
+      </div>
+
+      <div style="margin-bottom:20px; border-top:1px solid var(--line); padding-top:16px;">
+        <h3>二、你的原稿四色批注（点击任意彩色片段听原声对比标准音）</h3>
         <div class="legend">
-          <span style="background:#fdecea;color:#b42318;">红色：发音可疑词（点播原声 vs 标准音）</span>
+          <span style="background:#fdecea;color:#b42318;">红色：发音可疑词（原声 vs 标准音）</span>
           <span style="background:#fff4c2;color:#7a4f01;">黄色：断句与停顿建议</span>
-          <span style="background:#e8f1ff;color:#175cd3;">蓝色：内容逻辑建议</span>
-          <span style="background:#e8f7ef;color:#1b7a4e;">绿色：表达亮点</span>
+          <span style="background:#e8f1ff;color:#175cd3;">蓝色：Pre 逻辑与过渡建议</span>
+          <span style="background:#e8f7ef;color:#1b7a4e;">绿色：上台表达亮点</span>
         </div>
         <div id="inlineScriptBox" class="script-box"></div>
         <div id="inlineInspector" class="inspector hidden"></div>
       </div>
 
-      <div class="grid-2">
+      <!-- 第 3 层：分项打磨（发音/停顿专项 vs 结构/语法明细） -->
+      <div class="grid-2" style="border-top:1px solid var(--line); padding-top:16px;">
         <div>
-          <h3>发音问题词明细（点击对比）</h3>
+          <h3>三、发音与节奏专项打磨</h3>
+          <div id="paceCard" class="seg-box" style="background:#f9fbfd;"></div>
           <div id="pronFlags"></div>
-
-          <h3 style="margin-top:16px;">断句与停顿提示（黄色批注）</h3>
           <div id="deliveryFlags"></div>
-
-          <h3 style="margin-top:16px;">润色参考稿</h3>
-          <div id="polishedBox" class="seg-box" style="background:#f9fbfd;"></div>
+          <details style="margin-top:8px;">
+            <summary style="cursor:pointer; font-size:0.86rem; color:var(--muted); font-weight:600;">查看底层声学测量数据（停顿时间戳 / F0 音高）</summary>
+            <div id="acousticDetail" class="seg-box" style="margin-top:8px;"></div>
+          </details>
         </div>
 
         <div>
-          <h3>声学实测数据（VAD 停顿 + F0 音高）</h3>
-          <div id="acousticDetail" class="seg-box"></div>
-
-          <h3 style="margin-top:16px;">内容与逻辑锐评</h3>
-          <div id="critiqueContent" class="note-blue"></div>
-
-          <h3 style="margin-top:16px;">Pre 表现锐评</h3>
-          <div id="critiqueDelivery" class="phrase-yellow"></div>
-
-          <h3 style="margin-top:16px;">结构与语法修改明细</h3>
+          <h3>四、PPT 结构衔接与语法替换</h3>
           <div id="structureList"></div>
           <div id="grammarTable"></div>
         </div>
       </div>
 
+      <!-- 第 4 层：前后练习对比 + 再练一遍 -->
       <div style="margin-top:20px; border-top:1px solid var(--line); padding-top:16px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
-          <h3 style="margin:0;">两次练习前后对比（历史记录）</h3>
+          <h3 style="margin:0;">五、两次练习前后对比（历史记录）</h3>
           <button type="button" class="primary" id="retryBtn" style="margin:0;">🎙️ 照着建议再练一遍（保留刚才设置）</button>
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
@@ -790,6 +822,37 @@
       }
     }
 
+    function formatSpokenMarkup(raw) {
+      let safe = escHtml(raw || "");
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<span class="stress-word">$1</span>');
+      safe = safe.replace(/\s*\/\s*/g, '<span class="pause-slash"> / </span>');
+      return safe;
+    }
+
+    async function playSectionTts(idx) {
+      const btn = document.getElementById("secTtsBtn_" + idx);
+      const text = (window.__sectionTexts || [])[idx] || "";
+      if (!text) return;
+      if (btn) { btn.disabled = true; btn.textContent = "⏳ 生成示范音频中…"; }
+      try {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        const data = await res.json();
+        if (data && data.ok && data.url) {
+          playUrl(data.url);
+        } else {
+          speakStandardFallback(text.replaceAll("**", ""));
+        }
+      } catch (err) {
+        speakStandardFallback(text.replaceAll("**", ""));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "🔊 听这一段示范"; }
+      }
+    }
+
     function renderStep3(r) {
       const sc = r.scores || {};
       document.getElementById("scoreGrid").innerHTML = `
@@ -805,7 +868,42 @@
         `<strong>本次最值得改的两件事（模型：${escHtml(r.model_used || "")}）：</strong><ol style="margin:6px 0 4px;">${pri}</ol>` +
         `<div class="sub">${escHtml(sum.overall_note || "")}</div>`;
 
+      document.getElementById("critiqueContent").innerHTML =
+        `<strong>内容与 PPT 逻辑诊断：</strong><br>${escHtml(r.critique_content || "暂无结构点评。")}`;
+      document.getElementById("critiqueDelivery").innerHTML =
+        `<strong>上台表现与节奏诊断：</strong><br>${escHtml(r.critique_delivery || "暂无表现点评。")}`;
+
+      // Section-by-section Pre rewrite
+      const sections = (r.script_sections && r.script_sections.length)
+        ? r.script_sections
+        : (r.polished_script ? [{ section: "参考改写稿", original: r.confirmed_transcript || "", revised: r.polished_script, why: "调整为更自然的上台口语表达。" }] : []);
+      window.__sectionTexts = sections.map(s => s.revised || "");
+      document.getElementById("scriptSectionsBox").innerHTML = sections.map((s, idx) => `
+        <div class="section-card">
+          <div class="section-hdr">
+            <span class="section-title">${escHtml(s.section || ("第 " + (idx + 1) + " 段"))}</span>
+            <button type="button" id="secTtsBtn_${idx}" class="mini-btn" style="margin:0;" onclick="playSectionTts(${idx})">🔊 听这一段示范</button>
+          </div>
+          <div class="grid-2" style="gap:12px;">
+            <div class="orig-col">
+              <div class="sub" style="margin:0 0 4px; font-weight:600;">你刚才说的原话：</div>
+              ${escHtml(s.original || "（整段概括）")}
+            </div>
+            <div class="rev-col">
+              <div class="sub" style="margin:0 0 4px; font-weight:600; color:var(--ok);">建议上台这样说（可照念）：</div>
+              ${formatSpokenMarkup(s.revised || "")}
+            </div>
+          </div>
+          ${s.why ? `<div class="sub" style="margin-top:8px;">💡 <strong>改法原因：</strong>${escHtml(s.why)}</div>` : ""}
+        </div>
+      `).join("") || "<p class='sub'>暂无分段改稿内容。</p>";
+
       renderInlineScript(r);
+
+      const ac = r.acoustics || {};
+      document.getElementById("paceCard").innerHTML =
+        `<div><strong>实测节奏：</strong>${escHtml(ac.pace_verdict || `总时长 ${ac.duration_s}s，实测语速 ${ac.actual_wpm ?? "—"} 词/分`)}</div>` +
+        `<div class="sub" style="margin-top:4px;">有效发声 ${ac.speech_s}s（占 ${Math.round((ac.speech_ratio||0)*100)}%），明显长卡顿（≥1.2s）${ac.long_pause_count ?? 0} 处</div>`;
 
       // Pronunciation red words
       const pronEl = document.getElementById("pronFlags");
@@ -827,30 +925,24 @@
       // Delivery yellow flags
       const delEl = document.getElementById("deliveryFlags");
       delEl.innerHTML = (r.delivery_flags || []).map((d) => {
-        const textToRead = (d.suggested_break || d.phrase || "").replace(/'/g, "\\'");
+        const textToRead = (d.suggested_break || d.phrase || "").replaceAll("**", "").replace(/'/g, "\\'");
         const ttsBtn = (d.tts && d.tts.ok)
           ? `<button type="button" class="mini-btn" onclick="playUrl('${d.tts.url}')">🔊 听示范断句</button>`
           : `<button type="button" class="mini-btn" onclick="speakStandardFallback('${textToRead}')">🔊 听示范断句 (本地)</button>`;
         return `<div class="phrase-yellow">
-          <div><strong>建议断句：</strong>${escHtml(d.suggested_break || d.phrase)}</div>
+          <div><strong>建议重音与断句：</strong>${formatSpokenMarkup(d.suggested_break || d.phrase)}</div>
           <div class="sub">[${d.start_s}s – ${d.end_s}s] ${escHtml(d.issue)}</div>
           <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 回听这段原声</button>
           ${ttsBtn}
         </div>`;
       }).join("") || "<p class='sub'>断句与节奏良好。</p>";
 
-      document.getElementById("polishedBox").textContent = r.polished_script || "";
-
-      const ac = r.acoustics || {};
       const pauseText = (ac.pauses || []).map(p => `${p.start_s}s–${p.end_s}s (${p.duration_s}s)`).join("；") || "无明显卡顿";
       document.getElementById("acousticDetail").innerHTML =
-        `<div>总时长：<strong>${ac.duration_s}s</strong> | 实测语速：<strong>${ac.actual_wpm ?? "—"} 词/分</strong> | 有效发声：<strong>${ac.speech_s}s</strong> (${Math.round((ac.speech_ratio||0)*100)}%)</div>` +
+        `<div>总时长：<strong>${ac.duration_s}s</strong> | 实测语速：<strong>${ac.actual_wpm ?? "—"} 词/分</strong>（纯说话时 ${ac.articulation_wpm ?? "—"} 词/分）</div>` +
         `<div>F0 音高均值：<strong>${ac.f0_mean_hz ?? "—"} Hz</strong> | 起伏标准差：<strong>${ac.f0_std_hz ?? "—"} Hz</strong></div>` +
         `<div class="sub" style="margin-top:4px;">${escHtml(ac.tone_note || "")}</div>` +
         `<div class="sub" style="margin-top:4px;">检出停顿（≥0.55s）：${escHtml(pauseText)}</div>`;
-
-      document.getElementById("critiqueContent").innerHTML = `<strong>内容逻辑锐评：</strong><br>${escHtml(r.critique_content || "")}`;
-      document.getElementById("critiqueDelivery").innerHTML = `<strong>Pre 表现锐评：</strong><br>${escHtml(r.critique_delivery || "")}`;
 
       document.getElementById("structureList").innerHTML =
         "<ul>" + (r.structure_feedback || []).map(s => `<li>${escHtml(s)}</li>`).join("") + "</ul>";

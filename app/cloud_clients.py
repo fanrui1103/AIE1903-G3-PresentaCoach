@@ -15,20 +15,54 @@ def _encode_wav_b64(wav_path: Path) -> str:
     return base64.b64encode(wav_path.read_bytes()).decode("ascii")
 
 
+def _clean_json_text(s: str) -> str:
+    # Remove trailing commas before } or ] and raw control characters inside strings
+    s = re.sub(r",(\s*[}\]])", r"\1", s)
+    return s
+
+
 def _extract_json_block(text: str) -> dict:
     cleaned = text.strip()
-    m = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
-    if m:
-        cleaned = m.group(1).strip()
-    try:
-        return json.loads(cleaned)
-    except json.JSONDecodeError:
-        # Fallback: find outermost braces
-        start = cleaned.find("{")
-        end = cleaned.rfind("}")
-        if start != -1 and end != -1 and end > start:
-            return json.loads(cleaned[start : end + 1])
-        raise
+    candidates_text = [cleaned]
+    for m in re.finditer(r"```(?:json)?\s*([\s\S]*?)```", cleaned):
+        candidates_text.insert(0, m.group(1).strip())
+
+    decoder = json.JSONDecoder()
+    for raw in candidates_text:
+        for attempt in (raw, _clean_json_text(raw)):
+            try:
+                obj = json.loads(attempt)
+                if isinstance(obj, dict):
+                    return obj
+            except json.JSONDecodeError:
+                pass
+
+            # Only scan top-level '{' (jump to end_idx on valid decode; never descend into inner dicts!)
+            start = attempt.find("{")
+            if start != -1:
+                try:
+                    obj, end_idx = decoder.raw_decode(attempt, start)
+                    if isinstance(obj, dict) and any(
+                        k in obj for k in ("scores", "segments", "script_sections", "polished_script")
+                    ):
+                        # Check if there is a second top-level dict AFTER end_idx (e.g. split JSON blocks)
+                        tail = attempt[end_idx:].strip()
+                        if tail.startswith("{"):
+                            try:
+                                obj2, _ = decoder.raw_decode(tail, 0)
+                                if isinstance(obj2, dict):
+                                    obj.update({k: v for k, v in obj2.items() if v})
+                            except json.JSONDecodeError:
+                                pass
+                        return obj
+                except json.JSONDecodeError:
+                    pass
+
+    # Save raw output for debugging before raising
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    err_file = RESULTS_DIR / f"{time.strftime('%Y%m%d_%H%M%S')}_json_parse_error.txt"
+    err_file.write_text(text, encoding="utf-8")
+    raise ValueError(f"Model output did not contain valid JSON (raw saved to {err_file.name})")
 
 
 def _save_api_log(tag: str, model: str, summary: dict, response_obj: dict) -> None:
@@ -230,6 +264,26 @@ def step2_analyze_with_audio_llm(
 
     if not api_key:
         dur = acoustics.get("duration_s", 0.0)
+        demo_sections = [
+            {
+                "section": "1. 开场破题（Hook & Topic）",
+                "original": "Hello everyone, today I want to talk about our smart speech project.",
+                "revised": "Good morning everyone! / Have you ever rehearsed a **presentation** / and wondered if you sounded **rushed** or unclear? / Today, we built **PresentaCoach** to fix that.",
+                "why": "用一句听众有共鸣的反问替代平淡的 today I want to talk about，前 5 秒就能抓住注意力。",
+            },
+            {
+                "section": "2. 核心方案与演示（Method）",
+                "original": "Uh, first we build a local server and use a very big mold to check the audio.",
+                "revised": "First, / our system runs a **local** acoustic check / and sends your audio directly to an **Audio-LLM**, / instead of relying on text alone.",
+                "why": "删掉口头禅 Uh，把书面长句拆成 3 个清晰意群，重读 local 和 Audio-LLM 突出技术差异。",
+            },
+            {
+                "section": "3. 对比验证与收尾（Takeaway）",
+                "original": "Then we compare different results and show why our design works.",
+                "revised": "To prove it **works**, / we compared text-only feedback with **audio-aware** coaching. / The takeaway is simple: **listening** to the voice catches problems text misses.",
+                "why": "补上一句 To prove it works 过渡，并在结尾给出明确的一句话核心结论（Takeaway）。",
+            },
+        ]
         return {
             "mode": "local_demo_no_key",
             "model_used": "offline-demo (configure .env DASHSCOPE_API_KEY for Qwen3-Omni-Flash)",
@@ -241,16 +295,13 @@ def step2_analyze_with_audio_llm(
             },
             "summary": {
                 "top_two_priorities": [
-                    "修正核心技术词汇发音清晰度（如演示中的模型/专业名词尾音吞音）。",
-                    "压缩开场背景铺垫篇幅，把更多时间留给核心方法与实测结果对比。",
+                    "把开场第一句改成“痛点反问 + 核心结论”，别用平铺直叙的 today I want to talk about。",
+                    "在核心过渡句（First / To prove it works）前后停顿半秒，并用重音突出关键词，避免一口气平着念完。",
                 ],
-                "overall_note": "当前运行在本地离线演示模式：停顿、语速与 F0 音高均为真实声学测量值；填入 DASHSCOPE_API_KEY 后将由 Qwen3-Omni-Flash 直接听音返回真实批注。",
+                "overall_note": "当前运行在本地离线演示模式：停顿、语速与音高为真实声学测量值；填入 DASHSCOPE_API_KEY 后将由 Qwen3-Omni-Flash 直接听音返回真实批注。",
             },
-            "polished_script": (
-                "Hello everyone, today I'd like to present our speech coaching system. "
-                "First, we run a lightweight local server and use a large audio-language model to analyze your rehearsal recording. "
-                "Then, we compare text-only feedback with audio-aware coaching to demonstrate why acoustic cues matter."
-            ),
+            "script_sections": demo_sections,
+            "polished_script": "\n\n".join(s["revised"] for s in demo_sections),
             "pronunciation_flags": [
                 {
                     "word": "model",
@@ -272,35 +323,36 @@ def step2_analyze_with_audio_llm(
                     "phrase": "First we build a local server / and use a large model / to analyze the audio.",
                     "start_s": 0.0,
                     "end_s": round(min(dur, max(1.2, dur * 0.65)), 2),
-                    "issue": "长句中间缺少意群停顿，后半句语速偏快。",
-                    "suggested_break": "First, / we build a local server / and use a large model / to analyze the audio.",
+                    "issue": "长句中间缺少换气停顿，听众来不及抓重点。",
+                    "suggested_break": "First, / we built a **local** server / and used an **Audio-LLM** / to analyze your voice.",
                 }
             ],
             "grammar_notes": [
                 {
                     "original": "first we build a local server and use...",
                     "revised": "First, we built a local server and integrated...",
-                    "reason": "汇报已完成的系统实现时，建议统一使用一般过去时或更干练的动词搭配。",
+                    "reason": "汇报已完成的系统实现时，建议统一使用一般过去时，动词用 integrated 比 use 更地道。",
                 }
             ],
             "structure_feedback": [
-                f"本次录音实测 {dur:.1f} 秒（目标 {target_minutes} 分钟）。当前开场引入占比较高，建议在 20% 时长内切入痛点与方案。",
-                "从‘搭建服务’跳到‘对比结果’缺少一句话过渡，建议补一句‘To verify this improvement...’。",
+                f"本次录音实测 {dur:.1f} 秒（目标 {target_minutes} 分钟）。当前开场引入偏平淡，缺少让评委记住的一句话痛点。",
+                "从“搭建服务”跳到“对比结果”缺少口语过渡，建议直接补一句：'To see if this actually helps, we ran a comparison...'。",
+                "结尾缺少总结收束（Takeaway），上台最后 15 秒务必点出核心结论。",
             ],
             "structure_flags": [
                 {
                     "phrase": "Then we compare different results",
-                    "note": "蓝色结构建议：此处缺少过渡句，建议先说明对比基准（如纯文本 LLM vs Audio-LLM）。",
+                    "note": "蓝色结构建议：缺少承上启下的过渡语，建议先交代对比谁和谁（例如 text-only vs Audio-LLM）。",
                 }
             ],
             "strength_flags": [
                 {
                     "phrase": "Hello everyone, today I want to talk about",
-                    "note": "绿色亮点：开场直接点题，语速平稳自然。",
+                    "note": "绿色亮点：语音清晰、语速平稳，听众容易听清。",
                 }
             ],
-            "critique_content": "内容主线清晰，但引入部分铺垫偏长，缺少一句承上启下的实验动机过渡；如果能直接点出对比基准，说服力会更强。",
-            "critique_delivery": f"声学实测有效语音占比 {int(acoustics.get('speech_ratio', 0)*100)}%，长卡顿 {acoustics.get('long_pause_count', 0)} 处。{acoustics.get('tone_note', '')}",
+            "critique_content": "整体意思能听懂，但更像在念书面实验报告而不是做 Presentation：缺少开头吸引注意力的钩子、各部分之间缺少显式的口语路标（signposting），结尾也没有一句强有力的核心总结。",
+            "critique_delivery": f"实测有效发声占比 {int(acoustics.get('speech_ratio', 0)*100)}%，长卡顿 {acoustics.get('long_pause_count', 0)} 处。建议在每次抛观点前停顿半秒给听众反应时间，把关键词重读出来。",
         }
 
     audio_b64 = _encode_wav_b64(wav_path)
@@ -308,43 +360,56 @@ def step2_analyze_with_audio_llm(
     url = models["base_url"].rstrip("/") + "/chat/completions"
 
     prompt = (
-        "You are PresentaCoach, an expert bilingual presentation coach powered by an Audio-LLM.\n"
-        "Listen directly to the attached presentation rehearsal audio AND use the verified transcript & local acoustic measurements below.\n\n"
+        "You are PresentaCoach, a strict, practical university English Presentation Coach powered by an Audio-LLM.\n"
+        "You are coaching a student preparing to speak IN FRONT OF professors and classmates (NOT reading an audiobook, novel, or poem).\n"
+        "Listen directly to the attached presentation rehearsal audio AND use the verified transcript & local timing/pitch metrics.\n\n"
+        "CRITICAL COACHING RULES (STRICTLY FOLLOW):\n"
+        "1. NEVER write abstract acoustic jargon in your advice (e.g., NEVER say '匹配F0波动', 'F0标准差', '增强语调动态性', '强化画面感'). Translate pitch/pace data into plain stage coaching (e.g., '关键转折词前没停顿、语调偏平像背稿', '当前语速约 115 词/分，偏慢，3 分钟内可能讲不完结论').\n"
+        "2. NEVER rewrite sentences into literary/poetic prose (e.g., never turn 'amidst the tents' into 'nestled among the tents'). Always rewrite into natural, punchy SPOKEN Presentation English with clear signposting ('First...', 'Here's why...', 'The key takeaway is...').\n"
+        "3. BE HONEST & SPECIFIC: If the recording sounds like reading a memorized essay, lacks a hook, lacks a conclusion/takeaway, is way too short/long for the target duration, or lacks slide transitions, call it out bluntly and tell the student what to add next round.\n"
+        "4. For `word` in pronunciation_flags and `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the UI can highlight it.\n"
+        "5. Break the speech into 3 to 5 logical presentation stages in `script_sections` (e.g., Hook/Opening, Point 1, Point 2, Transition/Closing). In `revised`, use `/` for brief 0.5s pauses and `**WORD**` for vocal stress.\n"
+        "6. STRICT JSON VALIDITY: Never put unescaped ASCII double quotes (\") inside any JSON string value (always escape as \\\" or use single quotes ').\n\n"
         f"Topic: {topic or 'Auto-detect from speech (user left blank)'}\n"
         f"Audience: {audience or 'Professor & classmates'}\n"
         f"Target duration: {target_minutes} min | Target speaking speed: {target_speed}\n"
         f"Style goal: {style_goal or 'Natural, clear, engaging'}\n"
         f"Optional keywords: {keywords or 'None'}\n"
-        f"Extracted PPT slide outline (use slide numbers when commenting on pacing/logic if provided):\n{ppt_outline or 'None'}\n\n"
-        f"Local acoustic metrics (measured by librosa/VAD + actual WPM): {json.dumps(acoustics, ensure_ascii=False)}\n"
+        f"Extracted PPT slide outline (reference slide numbers if provided):\n{ppt_outline or 'None'}\n\n"
+        f"Local measured timing/WPM/pause cues: {json.dumps(acoustics, ensure_ascii=False)}\n"
         f"Original ASR transcript: {raw_transcript}\n"
         f"User-confirmed transcript: {confirmed_transcript}\n"
         f"User manual corrections (strongest hints of mispronounced words): {json.dumps(user_corrections, ensure_ascii=False)}\n\n"
-        "Please diagnose BOTH content/logic AND actual spoken audio delivery (tone, stress, pauses, clarity).\n"
-        "IMPORTANT: For `word` in pronunciation_flags, `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the frontend can highlight it inline.\n"
-        "Return ONLY valid JSON with this exact schema (use Simplified Chinese for explanations & critiques, keep English terms/words in English):\n"
+        "Return ONLY ONE valid JSON object with ALL fields below. Keep explanations/critiques/why/issue/tip/note/reason in Simplified Chinese, and keep ALL spoken English fields (`suggested_break`, `grammar_notes.revised`, `script_sections.revised`) strictly in English (NEVER translate the speech into Chinese!). Put `script_sections` LAST:\n"
         "{\n"
         '  "scores": {"clarity_score": 0-100, "grammar_score": 0-100, "fluency_score": 0-100, "structure_score": 0-100},\n'
-        '  "summary": {"top_two_priorities": ["...", "..."], "overall_note": "..."},\n'
-        '  "polished_script": "improved natural English script preserving user intent",\n'
+        '  "summary": {"top_two_priorities": ["可执行的具体改进1（含改法）", "可执行的具体改进2（含改法）"], "overall_note": "1-2句直白总评：像不像上台做Pre、最大短板是什么"},\n'
+        '  "critique_content": "一段话犀利点评：作为一场Presentation，开头吸引度、逻辑路标、论点支撑、PPT衔接和结尾Takeaway哪里缺了、怎么补",\n'
+        '  "critique_delivery": "一段话犀利点评：上台表现力——像背书面稿还是自然交流？语速/停顿是否匹配目标时长？重音落在关键词上了吗？",\n'
         '  "pronunciation_flags": [\n'
-        '    {"word": "exact word from transcript", "start_s": 1.2, "end_s": 1.8, "issue": "Chinese explanation", "tip": "Chinese pronunciation tip"}\n'
+        '    {"word": "exact English word from transcript", "start_s": 1.2, "end_s": 1.8, "issue": "Chinese explanation of sound problem", "tip": "practical Chinese articulation tip"}\n'
         '  ],\n'
         '  "delivery_flags": [\n'
-        '    {"phrase": "exact phrase from transcript", "start_s": 0.0, "end_s": 3.0, "issue": "Chinese note on tone/pause", "suggested_break": "use / to mark pauses"}\n'
+        '    {"phrase": "exact English phrase from transcript", "start_s": 0.0, "end_s": 3.0, "issue": "Chinese note on pacing/emphasis/signposting", "suggested_break": "ENGLISH spoken phrase using / for pauses and **WORD** for stress"}\n'
         '  ],\n'
         '  "structure_flags": [\n'
-        '    {"phrase": "exact phrase from transcript", "note": "Chinese content/logic suggestion"}\n'
+        '    {"phrase": "exact English phrase from transcript", "note": "Chinese suggestion on Pre logic, audience hook, or slide transition"}\n'
         '  ],\n'
         '  "strength_flags": [\n'
-        '    {"phrase": "exact phrase from transcript", "note": "Chinese praise on strong expression/delivery"}\n'
+        '    {"phrase": "exact English phrase from transcript", "note": "Chinese praise on effective Pre technique"}\n'
         '  ],\n'
         '  "grammar_notes": [\n'
-        '    {"original": "...", "revised": "...", "reason": "Chinese explanation"}\n'
+        '    {"original": "English original", "revised": "natural spoken English Pre phrasing", "reason": "Chinese explanation"}\n'
         '  ],\n'
-        '  "structure_feedback": ["Chinese bullet 1", "Chinese bullet 2"],\n'
-        '  "critique_content": "一段话锐评：内容与逻辑方面",\n'
-        '  "critique_delivery": "一段话锐评：演讲语气、停顿、节奏与发音方面"\n'
+        '  "structure_feedback": ["具体Pre结构/篇幅/PPT衔接建议1", "建议2", "建议3"],\n'
+        '  "script_sections": [\n'
+        '    {\n'
+        '      "section": "1. 开场破题 (Hook)",\n'
+        '      "original": "exact English snippet from user speech",\n'
+        '      "revised": "ENGLISH spoken Pre rewrite with / for pauses and **WORD** for emphasis (never Chinese)",\n'
+        '      "why": "一句大白话中文说明为什么这样改更适合上台讲"\n'
+        '    }\n'
+        '  ]\n'
         "}"
     )
 
@@ -366,6 +431,7 @@ def step2_analyze_with_audio_llm(
             }
         ],
         "temperature": 0.2,
+        "response_format": {"type": "json_object"},
     }
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -374,6 +440,9 @@ def step2_analyze_with_audio_llm(
 
     t0 = time.time()
     resp = requests.post(url, headers=headers, json=body, timeout=120)
+    if resp.status_code == 400 and "response_format" in resp.text:
+        body.pop("response_format", None)
+        resp = requests.post(url, headers=headers, json=body, timeout=120)
     elapsed_ms = int((time.time() - t0) * 1000)
     if not resp.ok:
         raise RuntimeError(f"Audio-LLM API error {resp.status_code}: {resp.text[:400]}")
@@ -383,6 +452,20 @@ def step2_analyze_with_audio_llm(
     if isinstance(content, list):
         content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
     parsed = _extract_json_block(content)
+    sections = parsed.get("script_sections") or []
+    if sections and not parsed.get("polished_script"):
+        parsed["polished_script"] = "\n\n".join(
+            str(s.get("revised") or "").strip() for s in sections if isinstance(s, dict)
+        ).strip()
+    elif parsed.get("polished_script") and not sections:
+        parsed["script_sections"] = [
+            {
+                "section": "完整改写参考（Oral Pre 版本）",
+                "original": confirmed_transcript,
+                "revised": parsed["polished_script"],
+                "why": "调整为更适合上台口头表达的节奏与连接词。",
+            }
+        ]
     parsed["mode"] = "live_cloud_api"
     parsed["model_used"] = omni_model
     parsed["elapsed_ms"] = elapsed_ms
@@ -401,7 +484,7 @@ def synthesize_tts_clip(text: str, prefix: str = "word") -> dict:
     Generate a standard pronunciation audio clip via DashScope TTS API.
     Caches by text hash so repeated words do not cost extra API credits.
     """
-    clean_text = " ".join((text or "").replace("/", " ").split())
+    clean_text = " ".join((text or "").replace("/", " ").replace("**", "").replace("__", "").split())
     if not clean_text:
         return {"ok": False, "url": "", "note": "empty text"}
 
