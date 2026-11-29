@@ -103,6 +103,7 @@
       background: #fcfbf8; border: 1px solid var(--line); border-radius: 8px;
       padding: 14px 16px; font-size: 1.02rem; line-height: 1.85;
     }
+    .annotation-detail + .annotation-detail { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
     .hl-red {
       background: #fdecea; color: #b42318; border-bottom: 2px solid #b42318;
       padding: 1px 4px; border-radius: 4px; cursor: pointer; font-weight: 600;
@@ -929,14 +930,16 @@
         .replace(/"/g, "&quot;");
     }
 
-    let currentInlineItems = [];
-
     function renderInlineScript(r) {
       const text = r.confirmed_transcript || document.getElementById("confirmedText").value || "";
       const box = document.getElementById("inlineScriptBox");
-      const inspector = document.getElementById("inlineInspector");
-      inspector.classList.add("hidden");
-      currentInlineItems = [];
+      document.getElementById("inlineInspector").classList.add("hidden");
+
+      // A timed segment can contain several sentences, and its text can predate a manual edit.
+      const sentences = typeof Intl.Segmenter === "function"
+        ? Array.from(new Intl.Segmenter("en", { granularity: "sentence" }).segment(text),
+          ({ index, segment }) => ({ start: index, end: index + segment.trimEnd().length }))
+        : [];
 
       // Priority order: red (4) > yellow (3) > blue (2) > green (1)
       const candidates = [];
@@ -944,7 +947,7 @@
         if (p.word) candidates.push({ target: p.word, kind: "red", prio: 4, data: p });
       });
       (r.delivery_flags || []).forEach((d) => {
-        if (d.phrase) candidates.push({ target: d.phrase.replaceAll("/", "").trim(), kind: "yellow", prio: 3, data: d });
+        if (d.phrase) candidates.push({ target: d.phrase.replaceAll("/", " ").trim(), kind: "yellow", prio: 3, data: d });
       });
       (r.structure_flags || []).forEach((s) => {
         if (s.phrase) candidates.push({ target: s.phrase, kind: "blue", prio: 2, data: s });
@@ -953,57 +956,59 @@
         if (g.phrase) candidates.push({ target: g.phrase, kind: "green", prio: 1, data: g });
       });
 
-      const lowerText = text.toLowerCase();
       const ranges = [];
-      candidates.forEach((c) => {
-        const needle = c.target.trim().toLowerCase();
+      candidates.forEach((candidate) => {
+        const needle = candidate.target.trim();
         if (!needle) return;
-        const idx = lowerText.indexOf(needle);
-        if (idx !== -1) {
-          ranges.push({ start: idx, end: idx + needle.length, kind: c.kind, prio: c.prio, data: c.data });
+        const pattern = needle.split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
+        const match = new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, "iu").exec(text);
+        if (!match) return;
+        let start = match.index;
+        let end = start + match[0].length;
+        if (candidate.kind !== "red") {
+          const firstSentence = sentences.find((span) => span.start <= start && start < span.end);
+          const lastSentence = sentences.find((span) => span.start < end && end <= span.end);
+          if (firstSentence) start = firstSentence.start;
+          if (lastSentence) end = lastSentence.end;
         }
+        ranges.push({ ...candidate, start, end });
       });
 
-      // Sort by priority desc, then start asc; keep non-overlapping spans
-      ranges.sort((a, b) => (b.prio - a.prio) || (a.start - b.start));
-      const chosen = [];
-      ranges.forEach((cand) => {
-        const overlaps = chosen.some((k) => !(cand.end <= k.start || cand.start >= k.end));
-        if (!overlaps) chosen.push(cand);
-      });
-      chosen.sort((a, b) => a.start - b.start);
+      ranges.sort((a, b) => b.prio - a.prio || a.start - b.start);
+      const boundaries = [...new Set([0, text.length, ...ranges.flatMap(({ start, end }) => [start, end])])]
+        .sort((a, b) => a - b);
+      const inlineItems = [];
+      box.innerHTML = boundaries.slice(1).map((end, index) => {
+        const start = boundaries[index];
+        const content = escHtml(text.slice(start, end));
+        const overlapping = ranges.filter((span) => span.start <= start && end <= span.end);
+        if (!overlapping.length) return content;
+        const itemId = inlineItems.push(overlapping) - 1;
+        return `<span class="hl-${overlapping[0].kind}" data-hl="${itemId}" role="button" tabindex="0">${content}</span>`;
+      }).join("");
 
-      let html = "";
-      let cursor = 0;
-      chosen.forEach((span) => {
-        if (span.start > cursor) {
-          html += escHtml(text.slice(cursor, span.start));
-        }
-        const itemId = currentInlineItems.length;
-        currentInlineItems.push(span);
-        const cls = "hl-" + span.kind;
-        html += `<span class="${cls}" data-hl="${itemId}">${escHtml(text.slice(span.start, span.end))}</span>`;
-        cursor = span.end;
-      });
-      if (cursor < text.length) {
-        html += escHtml(text.slice(cursor));
-      }
-      box.innerHTML = html || escHtml(text);
-
-      box.querySelectorAll("[data-hl]").forEach((el) => {
-        el.addEventListener("click", () => {
-          const item = currentInlineItems[Number(el.getAttribute("data-hl"))];
-          if (!item) return;
-          showInspector(item);
+      box.querySelectorAll("[data-hl]").forEach((element) => {
+        const open = () => showInspector(inlineItems[Number(element.getAttribute("data-hl"))]);
+        element.addEventListener("click", open);
+        element.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            open();
+          }
         });
       });
     }
 
-    function showInspector(item) {
+    function showInspector(items) {
       const el = document.getElementById("inlineInspector");
+      el.innerHTML = items.map((item) => `<div class="annotation-detail">${annotationDetails(item)}</div>`).join("");
+      el.classList.remove("hidden");
+    }
+
+    function annotationDetails(item) {
       const d = item.data;
       if (item.kind === "red") {
-        el.innerHTML = `
+        return `
           <div><span class="word-red">${escHtml(d.word)}</span> <span class="sub">[${d.start_s}s – ${d.end_s}s] 发音可疑</span></div>
           <div style="margin-top:6px;"><strong>问题：</strong>${escHtml(d.issue)}</div>
           <div class="sub"><strong>建议：</strong>${escHtml(d.tip)}</div>
@@ -1011,8 +1016,9 @@
             <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 听我刚才原声</button>
             ${reportTtsButton(d.word, "听标准发音", d.tts)}
           </div>`;
-      } else if (item.kind === "yellow") {
-        el.innerHTML = `
+      }
+      if (item.kind === "yellow") {
+        return `
           <div><strong>🟨 断句与停顿建议</strong> ${d.orig_slice_url ? `<span class="sub">[${d.start_s}s – ${d.end_s}s]</span>` : ""}</div>
           <div style="margin-top:6px;"><strong>建议断句：</strong>${escHtml(d.suggested_break || d.phrase)}</div>
           <div class="sub">${escHtml(d.issue)}</div>
@@ -1020,12 +1026,11 @@
             ${deliveryPlaybackButton(d)}
             ${reportTtsButton(d.suggested_break || d.phrase, "听示范断句", d.tts)}
           </div>`;
-      } else if (item.kind === "blue") {
-        el.innerHTML = `<div><strong>🟦 内容逻辑建议：</strong>${escHtml(d.note || d.issue || "")}</div>`;
-      } else {
-        el.innerHTML = `<div><strong>🟩 表达亮点：</strong>${escHtml(d.note || d.reason || "")}</div>`;
       }
-      el.classList.remove("hidden");
+      if (item.kind === "blue") {
+        return `<div><strong>🟦 内容逻辑建议：</strong>${escHtml(d.note || d.issue || "")}</div>`;
+      }
+      return `<div><strong>🟩 表达亮点：</strong>${escHtml(d.note || d.reason || "")}</div>`;
     }
 
     function fmtDelta(curr, prev, unit, lowerIsBetter = false) {

@@ -514,7 +514,7 @@ def step2_analyze_with_audio_llm(
         "4. For `word` in pronunciation_flags and `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the UI can highlight it.\n"
         "5. For each delivery flag, use one complete sentence or clause for `phrase`. Copy the same text into `suggested_break`, adding only `/` for pauses and `**` around words to stress. Put any rewritten wording in `script_sections`, using the same pause and stress marks. Break a complete speech into 3 to 5 logical presentation stages in `script_sections`.\n"
         "6. STRICT JSON VALIDITY: Never put unescaped ASCII double quotes (\") inside any JSON string value (always escape as \\\" or use single quotes ').\n\n"
-        "7. Cover the most useful observations in each area and give a concrete practice action. The number of flags should reflect the available evidence. For short samples, comment only on what was recorded, and leave a list empty when there is no clear issue.\n\n"
+        "7. Review pronunciation, delivery, structure, and strengths carefully. An accurate transcript does not establish that sounds, stress, or linking were clear. For each audible pronunciation issue, quote the affected word and give one concrete tip. Prioritize the observations that would most improve the next take. For a short sample, assess only the recorded excerpt. Leave any list empty when the recording provides no clear evidence.\n\n"
         f"Topic: {topic or 'Auto-detect from speech (user left blank)'}\n"
         f"Audience: {audience or 'Professor & classmates'}\n"
         f"Target duration: {target_minutes} min | Target speaking speed: {target_speed}\n"
