@@ -938,6 +938,30 @@
       inspector.classList.add("hidden");
       currentInlineItems = [];
 
+      const lowerText = text.toLowerCase();
+
+      // Full-sentence groups from the VAD-aligned step-1 segments, so a flag
+      // highlights the whole sentence the suggestion is about rather than only
+      // the matched word/fragment.
+      const segSpans = [];
+      const stepSegs = (currentStep1 && currentStep1.asr && currentStep1.asr.segments) || [];
+      let segCursor = 0;
+      stepSegs.forEach((seg) => {
+        const segText = String(seg.text || "").trim().toLowerCase();
+        if (!segText) return;
+        const pos = lowerText.indexOf(segText, segCursor);
+        if (pos !== -1) {
+          segSpans.push({ start: pos, end: pos + segText.length });
+          segCursor = pos + segText.length;
+        }
+      });
+      const sentenceSpanFor = (idx) => {
+        for (const sp of segSpans) {
+          if (idx >= sp.start && idx < sp.end) return sp;
+        }
+        return null;
+      };
+
       // Priority order: red (4) > yellow (3) > blue (2) > green (1)
       const candidates = [];
       (r.pronunciation_flags || []).forEach((p) => {
@@ -953,15 +977,19 @@
         if (g.phrase) candidates.push({ target: g.phrase, kind: "green", prio: 1, data: g });
       });
 
-      const lowerText = text.toLowerCase();
       const ranges = [];
       candidates.forEach((c) => {
         const needle = c.target.trim().toLowerCase();
         if (!needle) return;
         const idx = lowerText.indexOf(needle);
-        if (idx !== -1) {
-          ranges.push({ start: idx, end: idx + needle.length, kind: c.kind, prio: c.prio, data: c.data });
+        if (idx === -1) return;
+        let start = idx;
+        let end = idx + needle.length;
+        if (c.kind !== "red") {
+          const sp = sentenceSpanFor(idx);
+          if (sp) { start = sp.start; end = sp.end; }
         }
+        ranges.push({ start, end, kind: c.kind, prio: c.prio, data: c.data });
       });
 
       // Sort by priority desc, then start asc; keep non-overlapping spans
