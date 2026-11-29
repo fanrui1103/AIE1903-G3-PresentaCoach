@@ -1,14 +1,15 @@
-# PresentaCoach 应用运行说明（`pre_coach/app/`）
+# PresentaCoach 应用运行说明（`app/`）
 
 这里已经是可运行的本地原型。**不配置云端 Key 也能直接打开网页试用**（本地声学停顿/音高为真实计算，大模型返回为离线演示样例）；配置好阿里云百炼 Key 后，即自动切换为真实云端 `Qwen3-ASR-Flash` + `Qwen3-Omni-Flash` + `TTS`。
 
 ## 1. 启动网页（立刻可试）
 
-在 PowerShell 或终端里依次运行：
+在仓库根目录打开终端，使用 Python 3.10 或 3.12，执行以下命令。
 
 ```powershell
-cd "c:\Users\fr189\Desktop\CUHKSZ-学习助手\本学期\课程\AIE1903 人工智能探索（三）\presentation\pre_coach\app"
-D:\Anaconda3\envs\speech_processing\python.exe server.py
+python -m pip install -r requirements.txt
+cd app
+python server.py
 ```
 
 然后用 Chrome / Edge 打开：
@@ -38,7 +39,7 @@ http://127.0.0.1:8766/
 3. 先跑一次命令行连通测试（确认账号有对应模型权限）：
 
 ```powershell
-D:\Anaconda3\envs\speech_processing\python.exe test_api_ping.py
+python test_api_ping.py
 ```
 
 4. 重新启动 `server.py`，网页右上角会变成绿色的「云端 API 已就绪」。

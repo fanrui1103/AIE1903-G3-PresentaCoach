@@ -8,6 +8,7 @@ STATIC_DIR = APP_DIR / "static"
 RECORDINGS_DIR = APP_DIR / "recordings"
 TTS_CACHE_DIR = APP_DIR / "cache" / "tts"
 RESULTS_DIR = APP_DIR / "cache" / "results"
+STEP_CACHE_DIR = APP_DIR / "cache" / "steps"
 SAMPLES_DIR = PROJECT_DIR / "samples"
 
 # Built-in clean English presentation rehearsal sample inside samples/ (with fallback to short LibriSpeech clip).

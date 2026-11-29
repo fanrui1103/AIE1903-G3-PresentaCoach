@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import numpy as np
 import requests
@@ -47,6 +48,8 @@ class DeliveryPlaybackTest(unittest.TestCase):
                 patch.object(server, "RECORDINGS_DIR", directory),
                 patch.object(server, "HISTORY_FILE", directory / "history.jsonl"),
                 patch.object(server, "analyze_acoustics", return_value={"duration_s": 6, "speech_s": 4}),
+                patch.object(server, "step1_transcribe_and_check",
+                             side_effect=lambda **options: {"topic": options["topic"], "locale": options["locale"]}),
                 patch.object(server, "step2_analyze_with_audio_llm",
                              side_effect=lambda **options: {
                                  "delivery_flags": [dict(flag) for flag in flags],
@@ -64,6 +67,31 @@ class DeliveryPlaybackTest(unittest.TestCase):
                 worker.start()
                 try:
                     base = f"http://127.0.0.1:{httpd.server_port}"
+                    response = requests.post(
+                        base + "/api/step1_transcribe",
+                        files={"audio": ("试讲.wav", (directory / "test.wav").read_bytes(), "audio/wav")},
+                        data={"locale": "zh-Hant", "topic": "演講練習"}, timeout=5,
+                    )
+                    response.raise_for_status()
+                    self.assertEqual(response.json()["asr"], {"locale": "zh-Hant", "topic": "演講練習"})
+                    self.assertTrue(response.json()["audio_id"].endswith("试讲.wav"))
+                    slides = io.BytesIO()
+                    with ZipFile(slides, "w") as deck:
+                        deck.writestr(
+                            "ppt/slides/slide1.xml",
+                            '<slide xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                            '<a:p><a:t>Small rehearsal</a:t></a:p></slide>',
+                        )
+                    response = requests.post(
+                        base + "/api/parse_pptx", files={"pptx": ("slides.pptx", slides.getvalue())}, timeout=5,
+                    )
+                    response.raise_for_status()
+                    self.assertEqual(response.json()["slide_count"], 1)
+                    missing = requests.post(
+                        base + "/api/parse_pptx", files={"pptx": (None, "text instead of a file")}, timeout=5,
+                    )
+                    self.assertEqual(missing.status_code, 400)
+
                     payload = {
                         "audio_id": "test.wav",
                         "confirmed_transcript": f"{sentence} We tested it.",
