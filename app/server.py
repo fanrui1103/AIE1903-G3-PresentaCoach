@@ -1,10 +1,12 @@
 """Local HTTP server for PresentaCoach (AIE1903 Group 3 Final Project)."""
-import cgi
+import io
 import json
 import mimetypes
 import re
 import socket
 import time
+from email import policy
+from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -85,6 +87,37 @@ def _spoken_words(text: str) -> str:
     return " ".join(re.findall(r"[^\W_]+(?:'[^\W_]+)*", text.casefold().replace("’", "'")))
 
 
+class FormFile:
+    def __init__(self, name: str, filename: str, data: bytes) -> None:
+        self.name = name
+        self.filename = filename
+        self.file = io.BytesIO(data)
+
+
+class FormData:
+    def __init__(self) -> None:
+        self._fields: dict[str, list] = {}
+
+    def add_field(self, name: str, value: str) -> None:
+        self._fields.setdefault(name, []).append(value)
+
+    def add_file(self, name: str, filename: str, data: bytes) -> None:
+        self._fields.setdefault(name, []).append(FormFile(name, filename, data))
+
+    def getfirst(self, name: str, default: str | None = None) -> str | None:
+        values = self._fields.get(name)
+        if not values:
+            return default
+        first = values[0]
+        return first if isinstance(first, str) else default
+
+    def __contains__(self, name: str) -> bool:
+        return name in self._fields and bool(self._fields[name])
+
+    def __getitem__(self, name: str):
+        return self._fields[name][0]
+
+
 def _delivery_demo(
     item: dict, transcript: str, segments: list[dict], wav_path: Path,
     *, verify: bool,
@@ -147,6 +180,34 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, code: int, obj: dict) -> None:
         raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self._send(code, raw, "application/json; charset=utf-8")
+
+    def _parse_multipart_form(self) -> FormData:
+        form = FormData()
+        ctype = self.headers.get("Content-Type", "")
+        length = int(self.headers.get("Content-Length") or "0")
+        raw = self.rfile.read(length)
+        if not raw:
+            return form
+        try:
+            message = BytesParser(policy=policy.default).parsebytes(
+                b"Content-Type: " + ctype.encode("latin-1") + b"\r\nMIME-Version: 1.0\r\n\r\n" + raw
+            )
+        except Exception:
+            return form
+        if not message.is_multipart():
+            return form
+        for part in message.iter_parts():
+            name = part.get_param("name", header="content-disposition")
+            filename = part.get_filename()
+            payload = part.get_payload(decode=True) or b""
+            if name is None:
+                continue
+            if filename is not None:
+                form.add_file(name, filename, payload)
+            else:
+                charset = part.get_content_charset() or "utf-8"
+                form.add_field(name, payload.decode(charset, errors="replace"))
+        return form
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
@@ -241,12 +302,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
 
         if path == "/api/parse_pptx":
-            env = {
-                "REQUEST_METHOD": "POST",
-                "CONTENT_TYPE": self.headers.get("Content-Type", ""),
-                "CONTENT_LENGTH": self.headers.get("Content-Length", "0"),
-            }
-            form = cgi.FieldStorage(fp=self.rfile, headers=self.headers, environ=env)
+            form = self._parse_multipart_form()
             if "pptx" not in form:
                 self._json(400, {"error": "missing pptx file"})
                 return
@@ -263,12 +319,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/step1_transcribe":
-            env = {
-                "REQUEST_METHOD": "POST",
-                "CONTENT_TYPE": self.headers.get("Content-Type", ""),
-                "CONTENT_LENGTH": self.headers.get("Content-Length", "0"),
-            }
-            form = cgi.FieldStorage(fp=self.rfile, headers=self.headers, environ=env)
+            form = self._parse_multipart_form()
             topic = str(form.getfirst("topic") or "")
             target_minutes = float(form.getfirst("target_minutes") or 5.0)
             keywords = str(form.getfirst("keywords") or "")

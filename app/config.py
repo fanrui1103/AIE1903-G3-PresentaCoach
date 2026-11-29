@@ -8,6 +8,7 @@ STATIC_DIR = APP_DIR / "static"
 RECORDINGS_DIR = APP_DIR / "recordings"
 TTS_CACHE_DIR = APP_DIR / "cache" / "tts"
 RESULTS_DIR = APP_DIR / "cache" / "results"
+STEP_CACHE_DIR = APP_DIR / "cache" / "steps"
 SAMPLES_DIR = PROJECT_DIR / "samples"
 
 # Built-in clean English presentation rehearsal sample inside samples/ (with fallback to short LibriSpeech clip).
@@ -76,4 +77,5 @@ def ensure_dirs() -> None:
     RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
     TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    STEP_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     SAMPLES_DIR.mkdir(parents=True, exist_ok=True)

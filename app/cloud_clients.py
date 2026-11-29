@@ -10,7 +10,47 @@ from pathlib import Path
 
 import requests
 
-from config import RESULTS_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
+from config import RESULTS_DIR, STEP_CACHE_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
+
+
+STEP_PROMPT_VERSION = "4"
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _step_cache_path(prefix: str, parts: list[str]) -> Path:
+    digest = hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:24]
+    return STEP_CACHE_DIR / f"{prefix}_{digest}.json"
+
+
+def _step_cache_load(path: Path) -> dict | None:
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        result = payload.get("result")
+        if isinstance(result, dict):
+            cached = dict(result)
+            cached["cached"] = True
+            cached["cached_at"] = payload.get("saved_at")
+            return cached
+    except Exception:
+        pass
+    return None
+
+
+def _step_cache_store(path: Path, result: dict) -> None:
+    STEP_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {"saved_at": time.strftime("%Y-%m-%d %H:%M:%S"), "result": result},
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
 
 
 def _explanation_language(locale: str) -> str:
@@ -305,6 +345,26 @@ def step1_transcribe_and_check(
             ],
         }
 
+    audio_hash = _file_sha256(wav_path)
+    cache_path = _step_cache_path(
+        "step1",
+        [
+            audio_hash,
+            models["asr"],
+            models["audio_llm"],
+            STEP_PROMPT_VERSION,
+            topic,
+            str(target_minutes),
+            keywords,
+            ppt_outline,
+            locale,
+        ],
+    )
+    cached = _step_cache_load(cache_path)
+    if cached is not None:
+        cached["mode"] = "cached"
+        return cached
+
     # Live DashScope Step 1A: dedicated ASR call (audio-only user message required by qwen3-asr-flash)
     audio_b64 = _encode_wav_b64(wav_path)
     asr_model = models["asr"]
@@ -381,6 +441,7 @@ def step1_transcribe_and_check(
         {"wav": wav_path.name, "duration_s": acoustics.get("duration_s"), "topic": topic},
         result,
     )
+    _step_cache_store(cache_path, result)
     return result
 
 
@@ -498,6 +559,31 @@ def step2_analyze_with_audio_llm(
             "critique_content": "整体意思能听懂，但更像在念书面实验报告而不是做 Presentation：缺少开头吸引注意力的钩子、各部分之间缺少显式的口语路标（signposting），结尾也没有一句强有力的核心总结。",
             "critique_delivery": f"实测有效发声占比 {int(acoustics.get('speech_ratio', 0)*100)}%，长卡顿 {acoustics.get('long_pause_count', 0)} 处。建议在每次抛观点前停顿半秒给听众反应时间，把关键词重读出来。",
         }
+
+    audio_hash = _file_sha256(wav_path)
+    cache_path = _step_cache_path(
+        "step2",
+        [
+            audio_hash,
+            models["audio_llm"],
+            STEP_PROMPT_VERSION,
+            raw_transcript,
+            confirmed_transcript,
+            json.dumps(user_corrections, ensure_ascii=False, sort_keys=True),
+            topic,
+            audience,
+            str(target_minutes),
+            style_goal,
+            keywords,
+            target_speed,
+            ppt_outline,
+            locale,
+        ],
+    )
+    cached = _step_cache_load(cache_path)
+    if cached is not None:
+        cached["mode"] = "cached"
+        return cached
 
     audio_b64 = _encode_wav_b64(wav_path)
     omni_model = models["audio_llm"]
@@ -624,6 +710,7 @@ def step2_analyze_with_audio_llm(
         {"wav": wav_path.name, "topic": topic, "corrections": len(user_corrections)},
         parsed,
     )
+    _step_cache_store(cache_path, parsed)
     return parsed
 
 

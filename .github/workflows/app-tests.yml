@@ -19,5 +19,10 @@ jobs:
       - name: Run app tests
         working-directory: app
         run: python -m unittest discover -v
+      - name: Validate inline app script
+        working-directory: app
+        run: |
+          python -c "import re, pathlib; html = pathlib.Path('static/index.html').read_text(encoding='utf-8'); scripts = re.findall(r'<script>([\s\S]*?)</script>', html); pathlib.Path('_inline_check.js').write_text('\n'.join(scripts), encoding='utf-8')"
+          node --check _inline_check.js
       - name: Validate JavaScript
         run: node --check app/static/i18n.js

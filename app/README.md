@@ -7,8 +7,8 @@
 在 PowerShell 或终端里依次运行：
 
 ```powershell
-cd "c:\Users\fr189\Desktop\CUHKSZ-学习助手\本学期\课程\AIE1903 人工智能探索（三）\presentation\pre_coach\app"
-D:\Anaconda3\envs\speech_processing\python.exe server.py
+cd pre_coach\app
+python server.py
 ```
 
 然后用 Chrome / Edge 打开：
@@ -38,7 +38,7 @@ http://127.0.0.1:8766/
 3. 先跑一次命令行连通测试（确认账号有对应模型权限）：
 
 ```powershell
-D:\Anaconda3\envs\speech_processing\python.exe test_api_ping.py
+python test_api_ping.py
 ```
 
 4. 重新启动 `server.py`，网页右上角会变成绿色的「云端 API 已就绪」。
