@@ -106,8 +106,14 @@ def transcribe_playback_clip(wav_bytes: bytes) -> str:
 
 
 def _clean_json_text(s: str) -> str:
-    # Remove trailing commas before } or ] and raw control characters inside strings
+    # Remove trailing commas before } or ]
     s = re.sub(r",(\s*[}\]])", r"\1", s)
+    # Repair missing commas between a completed JSON property value and the next "key": line
+    s = re.sub(
+        r'(["\]\}]|\btrue\b|\bfalse\b|\bnull\b|\d)\s*\r?\n(\s*"[^"\r\n]+"\s*:)',
+        r"\1,\n\2",
+        s,
+    )
     return s
 
 
@@ -699,6 +705,28 @@ def step2_analyze_with_audio_llm(
     if isinstance(content, list):
         content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
     parsed = _extract_json_block(content)
+    # Guard against occasional premature JSON termination right after critique_content
+    if (
+        "critique_content" in parsed
+        and not parsed.get("critique_delivery")
+        and not parsed.get("script_sections")
+        and not parsed.get("polished_script")
+    ):
+        retry_body = dict(body)
+        retry_body.pop("response_format", None)
+        retry_body["temperature"] = 0.2
+        resp2 = requests.post(url, headers=headers, json=retry_body, timeout=120)
+        if resp2.ok:
+            elapsed_ms = int((time.time() - t0) * 1000)
+            c2 = resp2.json()["choices"][0]["message"]["content"]
+            if isinstance(c2, list):
+                c2 = "".join(part.get("text", "") for part in c2 if isinstance(part, dict))
+            try:
+                parsed2 = _extract_json_block(c2)
+                if parsed2.get("critique_delivery") or parsed2.get("script_sections"):
+                    parsed = parsed2
+            except ValueError:
+                pass
     sections = parsed.get("script_sections") or []
     if sections and not parsed.get("polished_script"):
         parsed["polished_script"] = "\n\n".join(

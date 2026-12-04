@@ -323,4 +323,9 @@ def run_benchmark(include_openrouter: bool = True) -> dict:
 
 
 if __name__ == "__main__":
-    run_benchmark()
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--openrouter", action="store_true", help="Also benchmark OpenRouter models if OPENROUTER_API_KEY has credits.")
+    args = ap.parse_args()
+    run_benchmark(include_openrouter=args.openrouter)
