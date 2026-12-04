@@ -163,12 +163,12 @@
 <body>
   <div class="app-shell">
     <aside class="coach-sidebar" aria-label="练习导航">
-      <a class="coach-brand" href="#homeView" aria-label="PR3COACH" id="brandHome">
+      <a class="coach-brand" href="#step1Card" aria-label="PR3COACH">
         <span class="brand-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span><strong>PR3COACH</strong><small data-static>声演教练</small></span>
       </a>
       <nav class="coach-nav">
-        <a href="#step1Card" data-step-link="1" id="navNewProject">
+        <a class="is-active" href="#step1Card" data-step-link="1">
           <span>01</span>
           <div><strong data-static>新建练习</strong><small data-static>录音与演讲目标</small></div>
         </a>
@@ -219,58 +219,6 @@
       </div>
     </header>
 
-    <section id="homeView" class="home-view">
-      <div class="home-hero" id="homeHero">
-        <div class="home-hero-copy">
-          <span class="pill pill-warm" data-static>下一次上台，先从听清自己开始</span>
-          <h2 data-static>让每一次练习<br>都有下一次改进的方向。</h2>
-          <p data-static>上传试讲录音，PR3COACH 会帮助你确认真正想表达的内容，并生成讲稿、发音、节奏和内容结构反馈。</p>
-          <div class="home-actions">
-            <button type="button" class="primary" id="createProjectBtn" data-static>创建演讲项目</button>
-            <button type="button" class="mini-btn" id="quickDemoBtn" data-static>查看内置示范</button>
-          </div>
-        </div>
-        <div class="hero-signal" aria-hidden="true">
-          <span class="signal-ring"></span>
-          <div class="signal-bars">
-            <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-          </div>
-          <small data-static>语音理解 · 表达反馈 · 标准示范</small>
-        </div>
-      </div>
-
-      <div class="home-grid">
-        <section class="home-panel">
-          <div class="panel-title">
-            <div>
-              <span class="eyebrow">MY SPEECH PROJECTS</span>
-              <h3 data-static>最近的演讲项目</h3>
-            </div>
-            <button type="button" class="mini-btn" id="homeRefreshBtn" data-static>刷新</button>
-          </div>
-          <div id="projectList" class="project-list">
-            <p class="empty-state" data-static>还没有项目。点击“创建演讲项目”开始第一次练习。</p>
-          </div>
-        </section>
-
-        <aside class="home-panel method-panel">
-          <span class="eyebrow">HOW PR3COACH HELPS</span>
-          <h3 data-static>一段录音，得到五种反馈</h3>
-          <div class="method-row"><b>01</b><span data-static>完整转写与存疑句核对</span></div>
-          <div class="method-row"><b>02</b><span data-static>逐词时间轴与原声回放</span></div>
-          <div class="method-row"><b>03</b><span data-static>发音、语法、流利度、结构评分</span></div>
-          <div class="method-row"><b>04</b><span data-static>标准发音与单句重练</span></div>
-          <div class="method-row"><b>05</b><span data-static>历史记录与下一次目标</span></div>
-        </aside>
-      </div>
-    </section>
-
-    <div id="workspaceView" class="hidden">
-      <div class="workspace-toolbar">
-        <button type="button" class="back-button" id="backHomeBtn" data-static>← 返回项目首页</button>
-        <span id="activeProjectName" class="active-project-name"></span>
-      </div>
-
     <nav class="flow-nav" aria-label="练习步骤">
       <a href="#step1Card" class="is-active"><b>1</b><span data-static>录音与目标</span></a>
       <i></i>
@@ -287,10 +235,7 @@
           <div class="grid-2">
             <div>
               <label>目标时长（分钟 · <strong>必选</strong>）</label>
-              <div class="duration-control">
-                <input id="targetMin" type="range" step="0.5" min="0.5" max="12" value="3.0" required />
-                <output id="targetMinValue">3.0 分钟</output>
-              </div>
+              <input id="targetMin" type="number" step="0.5" min="0.5" value="3.0" required />
               <div style="margin:-4px 0 10px;">
                 <button type="button" class="mini-btn dur-chip" data-min="1">1 分钟</button>
                 <button type="button" class="mini-btn dur-chip" data-min="3">3 分钟</button>
@@ -325,8 +270,6 @@
               <input id="topic" type="text" placeholder="例如：AIE1903 Speech Coaching System" />
             </div>
           </div>
-          <label>演讲稿全文（可选 · 用于检查漏读、改读和内容覆盖）</label>
-          <textarea id="scriptDraft" rows="3" placeholder="粘贴你准备上台朗读的完整演讲稿；不填写时将根据录音自动转写。"></textarea>
 
           <label>上传 PPT（可选 `.pptx` · 自动提取页码与专业词汇，防听错并对比篇幅）</label>
           <div id="pptxDropZone" class="drop-zone" style="margin-bottom:6px;">
@@ -388,11 +331,6 @@
       <h2>第 2 步：核对语音转写与语义存疑句子（防 AI 猜错原意）</h2>
       <p class="sub">先确认黄色存疑句你想表达的意思（也可直接编辑全文），再让 Audio-LLM 听原音频做全面诊断。</p>
       <div id="acousticsPreview" class="note-blue"></div>
-      <div class="transcript-heading">
-        <strong>完整转写</strong>
-        <span class="sub" id="intelligibilitySummary"></span>
-      </div>
-      <div id="fullTranscriptPreview" class="full-transcript"></div>
       <div id="segmentsContainer"></div>
       <label style="margin-top:10px;">确认后的逐字稿（可直接修改）：</label>
       <textarea id="confirmedText" rows="4"></textarea>
@@ -477,61 +415,7 @@
     </section>
 
     <audio id="clipPlayer" class="hidden"></audio>
-    </div>
   </main>
-    </div>
-  </div>
-
-  <div id="sentencePracticeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sentencePracticeTitle">
-    <div class="sentence-modal">
-      <button type="button" class="modal-close" id="closeSentenceModal" aria-label="关闭">×</button>
-      <span class="eyebrow">ONE-SENTENCE COACH</span>
-      <h2 id="sentencePracticeTitle">单句练习</h2>
-      <p class="sub">先听原句，再录一遍修改后的句子。系统会给出准确度分数和逐词反馈。</p>
-
-      <div class="sentence-block">
-        <span class="sentence-label">原句</span>
-        <p id="sentenceOriginalText"></p>
-        <div class="sentence-actions">
-          <button type="button" class="mini-btn" id="sentenceOriginalPlay">🎙️ 听原句</button>
-          <button type="button" class="mini-btn" id="sentenceOriginalTts">🔊 听示范</button>
-        </div>
-      </div>
-
-      <label for="sentenceTargetText">修改后的目标句</label>
-      <textarea id="sentenceTargetText" rows="3"></textarea>
-
-      <div class="sentence-actions">
-        <button type="button" class="mini-btn" id="sentenceRecordBtn">● 开始录音</button>
-        <button type="button" class="mini-btn" id="sentenceStopBtn" disabled>停止录音</button>
-        <label class="file-picker">
-          <input id="sentenceFileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,audio/*" />
-          <span>上传短录音</span>
-        </label>
-      </div>
-      <audio id="sentenceAudio" controls></audio>
-      <button type="button" class="good" id="scoreSentenceBtn" disabled>开始单句评分</button>
-      <div id="sentenceResult" class="sentence-result hidden"></div>
-    </div>
-  </div>
-
-  <div id="processingOverlay" class="processing-overlay hidden" role="status" aria-live="polite">
-    <div class="processing-sheet">
-      <div class="processing-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-      <span class="eyebrow" id="processingEyebrow">PROCESSING</span>
-      <h2 id="processingTitle">音频正在处理</h2>
-      <p id="processingSubtitle">正在检查录音并建立词级时间轴，请保持页面开启。</p>
-      <div class="progress-track"><i id="processingProgressBar"></i></div>
-      <div class="progress-meta">
-        <span id="processingStage">准备音频</span>
-        <strong id="processingPercent">0%</strong>
-      </div>
-      <div class="processing-stage-list">
-        <span data-process-stage="0">音频质量</span>
-        <span data-process-stage="1">语音转写</span>
-        <span data-process-stage="2">词级对齐</span>
-        <span data-process-stage="3">生成反馈</span>
-      </div>
     </div>
   </div>
 
@@ -552,300 +436,8 @@
     let currentStep1 = null;
     let userCorrections = [];
     let pptOutlineText = "";
-    let uploadedAudioId = "";
-    let audioUploadPromise = Promise.resolve();
     let recState = null;
     let recTimer = null;
-    let currentReport = null;
-
-    const PROJECTS_KEY = "pr3coach.projects";
-    const ACTIVE_PROJECT_KEY = "pr3coach.activeProject";
-    let activeProjectId = "";
-
-    const homeView = document.getElementById("homeView");
-    const workspaceView = document.getElementById("workspaceView");
-
-    function readProjects() {
-      try {
-        const parsed = JSON.parse(localStorage.getItem(PROJECTS_KEY) || "[]");
-        return Array.isArray(parsed) ? parsed : [];
-      } catch {
-        return [];
-      }
-    }
-
-    function writeProjects(projects) {
-      try {
-        localStorage.setItem(PROJECTS_KEY, JSON.stringify(projects.slice(0, 30)));
-      } catch {
-        setStatus(uiCopy("本地项目空间不足，请先清理旧项目。", "Local project storage is full. Remove an older project."));
-      }
-    }
-
-    function projectSnapshot() {
-      return {
-        topic: document.getElementById("topic").value.trim(),
-        target_minutes: Number(document.getElementById("targetMin").value || 3),
-        target_speed: document.getElementById("targetSpeed").value,
-        style_goal: getSelectedStyle(),
-        audience: document.getElementById("audience").value.trim(),
-        keywords: document.getElementById("keywords").value.trim(),
-        script_text: document.getElementById("scriptDraft").value.trim(),
-        ppt_outline: pptOutlineText,
-        tts_voice: document.getElementById("ttsVoice").value,
-        audio_id: uploadedAudioId,
-        step1: currentStep1,
-        report: currentReport,
-      };
-    }
-
-    function persistActiveProject(patch = {}) {
-      if (!activeProjectId) return;
-      const projects = readProjects();
-      const index = projects.findIndex((item) => item.id === activeProjectId);
-      const previous = index >= 0 ? projects[index] : {
-        id: activeProjectId,
-        createdAt: new Date().toISOString(),
-      };
-      const next = {
-        ...previous,
-        ...projectSnapshot(),
-        ...patch,
-        updatedAt: new Date().toISOString(),
-      };
-      if (index >= 0) projects[index] = next;
-      else projects.unshift(next);
-      projects.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-      writeProjects(projects);
-      try {
-        localStorage.setItem(ACTIVE_PROJECT_KEY, activeProjectId);
-      } catch {}
-      document.getElementById("activeProjectName").textContent =
-        next.topic || uiCopy("未命名演讲项目", "Untitled speech project");
-    }
-
-    function showWorkspace() {
-      homeView.classList.add("hidden");
-      workspaceView.classList.remove("hidden");
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-
-    function showHome() {
-      workspaceView.classList.add("hidden");
-      homeView.classList.remove("hidden");
-      renderProjectList();
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-
-    function createProject(options = {}) {
-      activeProjectId = `project_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      currentStep1 = null;
-      currentReport = null;
-      userCorrections = [];
-      uploadedAudioId = "";
-      audioUploadPromise = Promise.resolve();
-      document.getElementById("step2Card").classList.add("hidden");
-      document.getElementById("step3Card").classList.add("hidden");
-      document.getElementById("topic").value = options.topic || "";
-      document.getElementById("scriptDraft").value = "";
-      document.getElementById("activeProjectName").textContent =
-        options.topic || uiCopy("未命名演讲项目", "Untitled speech project");
-      persistActiveProject({ status: "ready" });
-      showWorkspace();
-    }
-
-    function resetAnalysisForNewAudio() {
-      currentStep1 = null;
-      currentReport = null;
-      userCorrections = [];
-      document.getElementById("step2Card").classList.add("hidden");
-      document.getElementById("step3Card").classList.add("hidden");
-    }
-
-    function restoreProject(project) {
-      activeProjectId = project.id;
-      try {
-        localStorage.setItem(ACTIVE_PROJECT_KEY, activeProjectId);
-      } catch {}
-      document.getElementById("topic").value = project.topic || "";
-      document.getElementById("targetMin").value = String(project.target_minutes || 3);
-      document.getElementById("targetMinValue").textContent =
-        `${Number(project.target_minutes || 3).toFixed(1)} ${uiCopy("分钟", "min")}`;
-      document.getElementById("targetSpeed").value =
-        project.target_speed || document.getElementById("targetSpeed").value;
-      const styleSelect = document.getElementById("styleGoal");
-      const styleValue = project.style_goal || styleSelect.value;
-      if ([...styleSelect.options].some((option) => option.value === styleValue)) {
-        styleSelect.value = styleValue;
-        document.getElementById("customStyle").classList.add("hidden");
-      } else {
-        styleSelect.value = "__custom__";
-        document.getElementById("customStyle").value = styleValue;
-        document.getElementById("customStyle").classList.remove("hidden");
-      }
-      document.getElementById("audience").value = project.audience || "";
-      document.getElementById("keywords").value = project.keywords || "";
-      document.getElementById("scriptDraft").value = project.script_text || "";
-      pptOutlineText = project.ppt_outline || "";
-      document.getElementById("ttsVoice").value = project.tts_voice || "female";
-      document.getElementById("activeProjectName").textContent =
-        project.topic || uiCopy("未命名演讲项目", "Untitled speech project");
-      currentStep1 = project.step1 || null;
-      currentReport = project.report || null;
-      uploadedAudioId = project.audio_id || "";
-      userCorrections = [];
-      showWorkspace();
-      if (uploadedAudioId && !currentStep1) {
-        mainPlayer.src = `/recording-audio/${encodeURIComponent(uploadedAudioId)}`;
-        audioHint.textContent = uiCopy("已恢复之前上传的项目音频。", "Previously uploaded project audio restored.");
-        step1Btn.disabled = false;
-        document.getElementById("clearFileBtn").disabled = false;
-      }
-      if (currentReport) {
-        renderStep3(currentReport);
-      } else if (currentStep1) {
-        renderStep2(currentStep1);
-      } else {
-        document.getElementById("step1Card").scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    }
-
-    function renderProjectList() {
-      const container = document.getElementById("projectList");
-      const projects = readProjects();
-      if (!projects.length) {
-        container.innerHTML = `<p class="empty-state">${escHtml(uiCopy("还没有项目。点击“创建演讲项目”开始第一次练习。", "No projects yet. Select “Create speech project” to begin."))}</p>`;
-        return;
-      }
-      container.innerHTML = projects.map((project, index) => {
-        const statusCode = project.status || (project.report ? "report" : project.step1 ? "transcribed" : "ready");
-        const statusLabel = statusCode === "report"
-          ? uiCopy("已生成报告", "Report ready")
-          : statusCode === "transcribed"
-            ? uiCopy("已转写", "Transcribed")
-            : statusCode === "audio_saved"
-              ? uiCopy("音频已保存", "Audio saved")
-              : uiCopy("准备录音", "Ready to record");
-        const topic = project.topic || uiCopy("未命名演讲项目", "Untitled speech project");
-        const date = new Date(project.updatedAt || project.createdAt || Date.now()).toLocaleString();
-        return `
-          <button type="button" class="project-card" data-project-id="${escHtml(project.id)}">
-            <span class="project-number">${String(index + 1).padStart(2, "0")}</span>
-            <span><strong>${escHtml(topic)}</strong><small>${escHtml(date)} · ${Number(project.target_minutes || 3).toFixed(1)} ${uiCopy("分钟", "min")}</small></span>
-            <span class="project-status">${escHtml(statusLabel)}</span>
-          </button>`;
-      }).join("");
-      container.querySelectorAll("[data-project-id]").forEach((button) => {
-        button.addEventListener("click", () => {
-          const project = projects.find((item) => item.id === button.dataset.projectId);
-          if (project) restoreProject(project);
-        });
-      });
-    }
-
-    document.getElementById("createProjectBtn").addEventListener("click", () => createProject());
-    document.getElementById("quickDemoBtn").addEventListener("click", () => {
-      createProject({ topic: "Why procrastination is not a time-management problem" });
-      document.getElementById("demoBtn").click();
-      document.getElementById("step1Card").scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    document.getElementById("brandHome").addEventListener("click", (event) => {
-      event.preventDefault();
-      showHome();
-    });
-    document.getElementById("backHomeBtn").addEventListener("click", showHome);
-    document.getElementById("homeRefreshBtn").addEventListener("click", renderProjectList);
-    document.getElementById("navNewProject").addEventListener("click", (event) => {
-      event.preventDefault();
-      createProject();
-    });
-    document.querySelectorAll('[data-step-link="2"], [data-step-link="3"], .flow-nav a').forEach((link) => {
-      link.addEventListener("click", () => {
-        if (!workspaceView.classList.contains("hidden")) return;
-        if (activeProjectId) showWorkspace();
-      });
-    });
-    ["topic", "audience", "keywords", "scriptDraft", "targetSpeed", "styleGoal", "ttsVoice"].forEach((id) => {
-      document.getElementById(id).addEventListener("change", () => persistActiveProject());
-    });
-    document.getElementById("targetMin").addEventListener("input", (event) => {
-      document.getElementById("targetMinValue").textContent =
-        `${Number(event.target.value).toFixed(1)} ${uiCopy("分钟", "min")}`;
-      persistActiveProject();
-    });
-    document.addEventListener("pointermove", (event) => {
-      const x = Math.max(0, Math.min(100, (event.clientX / Math.max(1, window.innerWidth)) * 100));
-      const y = Math.max(0, Math.min(100, (event.clientY / Math.max(1, window.innerHeight)) * 100));
-      document.documentElement.style.setProperty("--pointer-x", `${x}%`);
-      document.documentElement.style.setProperty("--pointer-y", `${y}%`);
-    });
-    document.addEventListener("presentacoach:localechange", () => {
-      const minutes = Number(document.getElementById("targetMin").value || 3);
-      document.getElementById("targetMinValue").textContent =
-        `${minutes.toFixed(1)} ${uiCopy("分钟", "min")}`;
-      if (!homeView.classList.contains("hidden")) renderProjectList();
-      if (currentStep1 && !step2Card.classList.contains("hidden")) {
-        const confirmedSnapshot = document.getElementById("confirmedText").value;
-        renderStep2(currentStep1);
-        document.getElementById("confirmedText").value = confirmedSnapshot;
-      }
-      if (currentReport && !step3Card.classList.contains("hidden")) renderStep3(currentReport);
-    });
-    renderProjectList();
-
-    let progressTimer = null;
-    let progressValue = 0;
-
-    function setProcessingProgress(value, stageIndex = null, stageLabel = "") {
-      progressValue = Math.max(progressValue, Math.min(100, value));
-      document.getElementById("processingProgressBar").style.width = `${progressValue}%`;
-      document.getElementById("processingPercent").textContent = `${Math.round(progressValue)}%`;
-      if (stageLabel) document.getElementById("processingStage").textContent = stageLabel;
-      if (stageIndex !== null) {
-        document.querySelectorAll("[data-process-stage]").forEach((item) => {
-          const index = Number(item.dataset.processStage);
-          item.classList.toggle("is-done", index < stageIndex);
-          item.classList.toggle("is-active", index === stageIndex);
-        });
-      }
-    }
-
-    function beginProcessing(title, subtitle) {
-      window.clearInterval(progressTimer);
-      progressValue = 0;
-      document.getElementById("processingTitle").textContent =
-        title || uiCopy("音频正在处理", "Processing your audio");
-      document.getElementById("processingSubtitle").textContent =
-        subtitle || uiCopy("正在检查录音并建立词级时间轴，请保持页面开启。", "Checking the recording and building a word-level timeline. Please keep this page open.");
-      setProcessingProgress(4, 0, uiCopy("音频质量检查", "Checking audio quality"));
-      document.getElementById("processingOverlay").classList.remove("hidden");
-      progressTimer = window.setInterval(() => {
-        if (progressValue >= 92) return;
-        const next = progressValue + Math.max(0.8, (94 - progressValue) * 0.035);
-        const stageIndex = next < 25 ? 0 : next < 58 ? 1 : next < 84 ? 2 : 3;
-        const labels = [
-          uiCopy("音频质量检查", "Checking audio quality"),
-          uiCopy("语音转写", "Transcribing speech"),
-          uiCopy("词级对齐", "Aligning words"),
-          uiCopy("生成反馈", "Preparing feedback"),
-        ];
-        setProcessingProgress(next, stageIndex, labels[stageIndex]);
-      }, 650);
-    }
-
-    function completeProcessing() {
-      window.clearInterval(progressTimer);
-      setProcessingProgress(100, 3, uiCopy("处理完成", "Complete"));
-      window.setTimeout(() => {
-        document.getElementById("processingOverlay").classList.add("hidden");
-      }, 420);
-    }
-
-    function failProcessing(message) {
-      window.clearInterval(progressTimer);
-      document.getElementById("processingStage").textContent = message || uiCopy("处理失败", "Processing failed");
-      document.getElementById("processingOverlay").classList.add("hidden");
-    }
 
     function getSelectedStyle() {
       const val = document.getElementById("styleGoal").value;
@@ -857,11 +449,7 @@
 
     document.querySelectorAll(".dur-chip").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const minutes = Number(btn.getAttribute("data-min"));
-        document.getElementById("targetMin").value = String(minutes);
-        document.getElementById("targetMinValue").textContent =
-          `${minutes.toFixed(1)} ${uiCopy("分钟", "min")}`;
-        persistActiveProject();
+        document.getElementById("targetMin").value = btn.getAttribute("data-min");
       });
     });
 
@@ -1012,8 +600,6 @@
       audioSelectionVersion++;
       currentBlob = blob;
       useDemoSample = false;
-      resetAnalysisForNewAudio();
-      uploadedAudioId = "";
       mainPlayer.src = URL.createObjectURL(blob);
       audioHint.textContent = "已录好本地音频，点击下方开始第 1 步。";
       document.getElementById("recBtn").disabled = false;
@@ -1021,10 +607,6 @@
       step1Btn.disabled = false;
       document.getElementById("clearFileBtn").disabled = false;
       setStatus("录音完成，可开始分析。");
-      audioUploadPromise = uploadProjectAudio(blob).catch((err) => {
-        setStatus(uiCopy(`音频保存失败：${err.message}`, `Could not save audio: ${err.message}`));
-        return "";
-      });
     });
 
     async function convertFileToWav16k(file) {
@@ -1045,30 +627,10 @@
       return wavBlob;
     }
 
-    async function uploadProjectAudio(blob) {
-      if (!blob) return "";
-      uploadedAudioId = "";
-      const form = new FormData();
-      form.append("audio", blob, blob.name || "project.wav");
-      const res = await fetch("/api/upload_audio", { method: "POST", body: form });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || res.statusText);
-      uploadedAudioId = data.audio_id || "";
-      persistActiveProject({
-        audio_id: uploadedAudioId,
-        audio_quality: data.audio_quality || {},
-        status: "audio_saved",
-      });
-      setStatus(uiCopy("音频已保存到项目，可稍后继续查看。", "Audio saved to this project for later access."));
-      return uploadedAudioId;
-    }
-
     async function handleAudioFile(f) {
       if (!f) return;
       const selection = ++audioSelectionVersion;
       currentBlob = null;
-      resetAnalysisForNewAudio();
-      uploadedAudioId = "";
       document.getElementById("clearFileBtn").disabled = false;
       useDemoSample = false;
       mainPlayer.src = URL.createObjectURL(f);
@@ -1077,10 +639,6 @@
         audioHint.textContent = "已载入 WAV 文件：" + f.name;
         step1Btn.disabled = false;
         setStatus("音频已载入。");
-        audioUploadPromise = uploadProjectAudio(f).catch((err) => {
-          setStatus(uiCopy(`音频保存失败：${err.message}`, `Could not save audio: ${err.message}`));
-          return "";
-        });
         return;
       }
       step1Btn.disabled = true;
@@ -1093,10 +651,6 @@
         audioHint.textContent = "已自动转为标准 WAV：" + currentBlob.name;
         step1Btn.disabled = false;
         setStatus("格式转换完成，可以开始第 1 步。");
-        audioUploadPromise = uploadProjectAudio(currentBlob).catch((err) => {
-          setStatus(uiCopy(`音频保存失败：${err.message}`, `Could not save audio: ${err.message}`));
-          return "";
-        });
       } catch (err) {
         if (selection !== audioSelectionVersion) return;
         currentBlob = null;
@@ -1129,8 +683,6 @@
     document.getElementById("clearFileBtn").addEventListener("click", () => {
       audioSelectionVersion++;
       currentBlob = null;
-      uploadedAudioId = "";
-      audioUploadPromise = Promise.resolve();
       useDemoSample = false;
       currentStep1 = null;
       userCorrections = [];
@@ -1150,8 +702,6 @@
       audioSelectionVersion++;
       useDemoSample = true;
       currentBlob = null;
-      resetAnalysisForNewAudio();
-      uploadedAudioId = "";
       mainPlayer.src = "/sample-audio/eng_demo";
       audioHint.textContent = "已载入内置 Pre 演示样例（2分20秒英文拖延症主题试讲）。";
       step1Btn.disabled = false;
@@ -1167,17 +717,10 @@
         document.getElementById("targetMin").focus();
         return;
       }
-      if (!useDemoSample) {
-        await audioUploadPromise.catch(() => "");
-      }
       step1Btn.disabled = true;
       step2Card.classList.add("hidden");
       step3Card.classList.add("hidden");
       setStatus("正在进行本地声学体检 + ASR 转写，请稍候...");
-      beginProcessing(
-        uiCopy("音频正在处理", "Processing your audio"),
-        uiCopy("正在检查录音、识别语音并建立词级时间轴。", "Checking audio, transcribing speech, and building word timings."),
-      );
 
       const form = new FormData();
       form.append("topic", document.getElementById("topic").value.trim());
@@ -1185,11 +728,8 @@
       form.append("keywords", document.getElementById("keywords").value.trim());
       form.append("ppt_outline", pptOutlineText);
       form.append("locale", document.documentElement.lang || "zh-Hans");
-      form.append("script_text", document.getElementById("scriptDraft").value.trim());
       if (useDemoSample) {
         form.append("sample_key", "eng_demo");
-      } else if (uploadedAudioId) {
-        form.append("existing_audio_id", uploadedAudioId);
       } else if (currentBlob) {
         form.append("audio", currentBlob, currentBlob.name || "rehearsal.wav");
       }
@@ -1197,94 +737,38 @@
       try {
         const res = await fetch("/api/step1_transcribe", { method: "POST", body: form });
         const data = await res.json();
-        if (selection !== audioSelectionVersion) {
-          completeProcessing();
-          return;
-        }
+        if (selection !== audioSelectionVersion) return;
         if (!res.ok) throw new Error(data.error || res.statusText);
         currentStep1 = data;
         userCorrections = [];
-        persistActiveProject({ step1: data, status: "transcribed" });
         renderStep2(data);
-        completeProcessing();
         setStatus("第 1 步完成，请核对黄色存疑句后继续。");
       } catch (err) {
-        failProcessing(err.message);
         if (selection === audioSelectionVersion) setStatus("第 1 步出错：" + err.message);
       } finally {
         if (selection === audioSelectionVersion) step1Btn.disabled = false;
       }
     });
 
-    function uiCopy(zh, en) {
-      return document.documentElement.lang === "en" ? en : zh;
-    }
-
-    function qualityIssueText(code) {
-      const labels = {
-        too_short: uiCopy("录音过短", "Recording is very short"),
-        duration_capped: uiCopy("录音超过 10 分钟，仅分析前 10 分钟", "Recording exceeded 10 minutes; only the first 10 minutes were analyzed"),
-        low_volume: uiCopy("音量偏低", "Volume is low"),
-        clipping: uiCopy("存在削波", "Audio is clipping"),
-        noisy: uiCopy("背景噪声偏高", "Background noise is high"),
-        mostly_silent: uiCopy("几乎检测不到人声", "Almost no speech detected"),
-      };
-      return labels[code] || code;
-    }
-
     function renderStep2(data) {
       const ac = data.acoustics;
-      const quality = ac.quality || {};
-      const intelligibility = data.asr.intelligibility || {};
-      const scriptAlignment = data.asr.script_alignment || {};
-      const issueText = (quality.issues || []).map(qualityIssueText).join(" · ");
-      const alignmentText = scriptAlignment.available
-        ? `<div class="sub" style="margin-top:4px;">${uiCopy("讲稿覆盖率", "Script coverage")} ${Math.round(Number(scriptAlignment.coverage || 0) * 100)}% · ` +
-          `${uiCopy("漏读词", "Missing words")} ${(scriptAlignment.missing_words || []).length} · ` +
-          `${uiCopy("新增词", "Extra words")} ${(scriptAlignment.extra_words || []).length}</div>`
-        : "";
       document.getElementById("acousticsPreview").innerHTML =
-        `<strong>${uiCopy("录音质量", "Recording quality")} ${quality.score ?? "—"}/100</strong>` +
-        ` · ${uiCopy("状态", "Status")}：${quality.status || "—"}` +
-        ` · ${uiCopy("时长", "Duration")} ${ac.duration_s}s` +
-        ` · ${uiCopy("有效发声", "Speech")} ${ac.speech_s}s（${Math.round(ac.speech_ratio * 100)}%）` +
-        ` · ${uiCopy("长停顿（≥1.2s）", "Long pauses (≥1.2s)")} ${ac.long_pause_count}` +
-        `<br><span class="sub">RMS ${quality.rms_dbfs ?? "—"} dBFS · SNR ${quality.snr_db ?? "—"} dB · ` +
-        `${uiCopy("削波比例", "Clipping ratio")} ${(((quality.clipping_ratio || 0) * 100).toFixed(2))}%</span>` +
-        (issueText ? `<div class="quality-warning">${escHtml(issueText)}</div>` : "") +
-        alignmentText +
-        `<div class="sub" style="margin-top:4px;">${uiCopy("模型来源", "Model")}：${escHtml(data.asr.model_used || "")}</div>`;
-
-      document.getElementById("intelligibilitySummary").textContent =
-        `${uiCopy("可理解度估计", "Intelligibility estimate")} ${intelligibility.score ?? "—"}/100` +
-        ` · ${uiCopy("存疑片段", "Uncertain segments")} ${intelligibility.uncertain_segment_count ?? 0}/${intelligibility.segment_count ?? 0}`;
-
-      const rawTranscript = data.asr.raw_transcript || "";
-      document.getElementById("fullTranscriptPreview").textContent = rawTranscript;
-      document.getElementById("confirmedText").value = rawTranscript;
+        `<strong>本地声学体检结果（真实计算）：</strong>总时长 ${ac.duration_s}s · 有效发声 ${ac.speech_s}s（占比 ${Math.round(ac.speech_ratio*100)}%）· ` +
+        `长停顿（≥1.2s）${ac.long_pause_count} 处 · F0 均值/起伏：${ac.f0_mean_hz ?? "—"} / ${ac.f0_std_hz ?? "—"} Hz` +
+        `<br><span class="sub">模型来源：${data.asr.model_used}</span>`;
 
       const container = document.getElementById("segmentsContainer");
       container.innerHTML = "";
       const segs = data.asr.segments || [];
-      const audioFile = data.audio_id || "";
       segs.forEach((seg, idx) => {
         const div = document.createElement("div");
         div.className = "seg-box" + (seg.uncertain ? " uncertain" : "");
-        const sliceUrl =
-          audioFile &&
-          `/slice-audio?file=${encodeURIComponent(audioFile)}&start=${Math.max(0, Number(seg.start_s) - 0.08).toFixed(2)}` +
-            `&end=${(Number(seg.end_s) + 0.18).toFixed(2)}&delivery=1`;
-        let html = `<div><strong>[${seg.start_s}s – ${seg.end_s}s]</strong> ${escHtml(seg.text)}</div>`;
+        let html = `<div><strong>[${seg.start_s}s – ${seg.end_s}s]</strong> ${seg.text}</div>`;
         if (seg.uncertain) {
-          html += `<div class="sub" style="margin-top:4px;">${uiCopy("存疑原因", "Why uncertain")}：${escHtml(seg.reason || uiCopy("识别置信度偏低", "Low ASR confidence"))}</div>`;
-          html += `<div class="audio-review-row">`;
-          html += `<button type="button" class="mini-btn segment-play" data-url="${sliceUrl}">🎙️ ${uiCopy("你的原句", "Your original sentence")}</button>`;
-          html += `<button type="button" class="mini-btn segment-pause">${uiCopy("暂停", "Pause")}</button>`;
-          html += `<button type="button" class="mini-btn segment-replay">${uiCopy("重播", "Replay")}</button>`;
-          html += `</div>`;
+          html += `<div class="sub" style="margin-top:4px;">存疑原因：${seg.reason || "识别置信度偏低"}</div>`;
           html += `<div style="margin-top:6px;">`;
           (seg.candidates || []).forEach((cand) => {
-            html += `<button type="button" class="cand-btn" data-idx="${idx}" data-cand="${escHtml(cand)}">${uiCopy("采用", "Use")}：${escHtml(cand)}</button>`;
+            html += `<button type="button" class="cand-btn" data-idx="${idx}" data-cand="${cand.replace(/"/g, '&quot;')}">采用：${cand}</button>`;
           });
           html += `</div>`;
         }
@@ -1292,6 +776,7 @@
         container.appendChild(div);
       });
 
+      document.getElementById("confirmedText").value = data.asr.raw_transcript || "";
       container.querySelectorAll(".cand-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           const idx = Number(btn.getAttribute("data-idx"));
@@ -1300,24 +785,8 @@
           userCorrections.push({ from: origSeg.text, to: cand });
           segs[idx].text = cand;
           segs[idx].uncertain = false;
-          document.getElementById("confirmedText").value = segs.map((s) => s.text).join(" ");
-          persistActiveProject({ step1: data, status: "transcribed" });
+          document.getElementById("confirmedText").value = segs.map(s => s.text).join(" ");
           renderStep2(data);
-        });
-      });
-
-      container.querySelectorAll(".segment-play").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          if (btn.dataset.url) playUrl(btn.dataset.url);
-        });
-      });
-      container.querySelectorAll(".segment-pause").forEach((btn) => {
-        btn.addEventListener("click", () => clipPlayer.pause());
-      });
-      container.querySelectorAll(".segment-replay").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          clipPlayer.currentTime = 0;
-          clipPlayer.play().catch(() => {});
         });
       });
 
@@ -1402,11 +871,6 @@
 
     document.getElementById("reportVoice").addEventListener("change", (e) => { reportVoice = e.target.value; });
     step3Card.addEventListener("click", (event) => {
-      const sentenceButton = event.target.closest("button[data-sentence-practice]");
-      if (sentenceButton) {
-        openSentencePractice(Number(sentenceButton.dataset.sentencePractice));
-        return;
-      }
       const button = event.target.closest("button[data-report-tts]");
       if (button) playReportTts(button);
     });
@@ -1417,10 +881,6 @@
       const btn = document.getElementById("step2Btn");
       btn.disabled = true;
       setStatus("正在调用 Audio-LLM 直听原音频并生成诊断报告...");
-      beginProcessing(
-        uiCopy("正在生成诊断报告", "Generating your coaching report"),
-        uiCopy("Audio-LLM 正在听原录音并整合发音、节奏、语法与结构反馈。", "Audio-LLM is listening to the original recording and preparing pronunciation, pacing, grammar, and structure feedback."),
-      );
 
       generatedReportVoice = document.getElementById("ttsVoice").value;
       reportVoice = generatedReportVoice;
@@ -1442,11 +902,6 @@
         keywords: document.getElementById("keywords").value.trim(),
         ppt_outline: pptOutlineText,
         locale: document.documentElement.lang || "zh-Hans",
-        script_text: document.getElementById("scriptDraft").value.trim(),
-        words: currentStep1.asr.words || [],
-        word_alignment_source: currentStep1.asr.word_alignment_source || "",
-        intelligibility: currentStep1.asr.intelligibility || {},
-        script_alignment: currentStep1.asr.script_alignment || {},
       };
 
       try {
@@ -1456,18 +911,11 @@
           body: JSON.stringify(payload),
         });
         const report = await res.json();
-        if (currentStep1 !== analyzedAudio) {
-          completeProcessing();
-          return;
-        }
+        if (currentStep1 !== analyzedAudio) return;
         if (!res.ok) throw new Error(report.error || res.statusText);
-        currentReport = report;
         renderStep3(report);
-        persistActiveProject({ report, status: "report" });
-        completeProcessing();
         setStatus("诊断报告已生成！");
       } catch (err) {
-        failProcessing(err.message);
         if (currentStep1 === analyzedAudio) setStatus("生成报告出错：" + err.message);
       } finally {
         btn.disabled = false;
@@ -1557,14 +1005,6 @@
       el.classList.remove("hidden");
     }
 
-    function pronunciationEvidence(p) {
-      const evidence = p.evidence || {};
-      const confidence = evidence.asr_confidence == null
-        ? uiCopy("ASR 未返回词级置信度", "ASR did not expose word confidence")
-        : `${uiCopy("ASR 置信度", "ASR confidence")} ${Math.round(Number(evidence.asr_confidence) * 100)}%`;
-      return `${confidence} · ${uiCopy("录音质量", "Audio quality")} ${evidence.audio_quality_score ?? "—"}/100`;
-    }
-
     function annotationDetails(item) {
       const d = item.data;
       if (item.kind === "red") {
@@ -1572,7 +1012,6 @@
           <div><span class="word-red">${escHtml(d.word)}</span> <span class="sub">[${d.start_s}s – ${d.end_s}s] 发音可疑</span></div>
           <div style="margin-top:6px;"><strong>问题：</strong>${escHtml(d.issue)}</div>
           <div class="sub"><strong>建议：</strong>${escHtml(d.tip)}</div>
-          <div class="sub"><strong>${uiCopy("证据", "Evidence")}：</strong>${escHtml(pronunciationEvidence(d))}</div>
           <div style="margin-top:6px;">
             <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 听我刚才原声</button>
             ${reportTtsButton(d.word, "听标准发音", d.tts)}
@@ -1589,11 +1028,9 @@
           </div>`;
       }
       if (item.kind === "blue") {
-        return `<div><strong>🟦 内容逻辑建议：</strong>${escHtml(d.note || d.issue || "")}</div>
-          ${d.orig_slice_url ? `<button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 听我的原话</button>` : ""}`;
+        return `<div><strong>🟦 内容逻辑建议：</strong>${escHtml(d.note || d.issue || "")}</div>`;
       }
-      return `<div><strong>🟩 表达亮点：</strong>${escHtml(d.note || d.reason || "")}</div>
-        ${d.orig_slice_url ? `<button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 听我的原话</button>` : ""}`;
+      return `<div><strong>🟩 表达亮点：</strong>${escHtml(d.note || d.reason || "")}</div>`;
     }
 
     function fmtDelta(curr, prev, unit, lowerIsBetter = false) {
@@ -1653,8 +1090,8 @@
 
     function formatSpokenMarkup(raw) {
       let safe = escHtml(raw || "");
-      safe = safe.replace(/\s*\/\s*/g, '<span class="pause-slash"> / </span>');
       safe = safe.replace(/\*\*([^*]+)\*\*/g, '<span class="stress-word">$1</span>');
+      safe = safe.replace(/\s*\/\s*/g, '<span class="pause-slash"> / </span>');
       return safe;
     }
 
@@ -1682,208 +1119,14 @@
       }
     }
 
-    let sentenceIndex = -1;
-    let sentenceBlob = null;
-    let sentenceRecState = null;
-    let sentenceOriginalClip = "";
-
-    function setSentenceBlob(blob) {
-      sentenceBlob = blob;
-      if (!blob) {
-        document.getElementById("sentenceAudio").removeAttribute("src");
-        document.getElementById("scoreSentenceBtn").disabled = true;
-        return;
-      }
-      document.getElementById("sentenceAudio").src = URL.createObjectURL(blob);
-      document.getElementById("scoreSentenceBtn").disabled = false;
-    }
-
-    function openSentencePractice(index) {
-      const section = (window.__sectionData || [])[index];
-      if (!section) return;
-      sentenceIndex = index;
-      sentenceOriginalClip = section.orig_slice_url || "";
-      document.getElementById("sentenceOriginalText").textContent =
-        section.original || uiCopy("（未定位到原句）", "(Original sentence unavailable)");
-      document.getElementById("sentenceTargetText").value =
-        String(section.revised || "").replaceAll("/", " ").replaceAll("**", "");
-      document.getElementById("sentenceResult").classList.add("hidden");
-      document.getElementById("sentenceResult").innerHTML = "";
-      setSentenceBlob(null);
-      document.getElementById("sentencePracticeModal").classList.remove("hidden");
-    }
-
-    function closeSentencePractice() {
-      if (sentenceRecState) {
-        sentenceRecState.stream?.getTracks().forEach((track) => track.stop());
-        sentenceRecState.proc?.disconnect();
-        sentenceRecState.src?.disconnect();
-        sentenceRecState.ctx?.close();
-        sentenceRecState = null;
-      }
-      document.getElementById("sentencePracticeModal").classList.add("hidden");
-      sentenceIndex = -1;
-    }
-
-    document.getElementById("closeSentenceModal").addEventListener("click", closeSentencePractice);
-    document.getElementById("sentencePracticeModal").addEventListener("click", (event) => {
-      if (event.target.id === "sentencePracticeModal") closeSentencePractice();
-    });
-    document.getElementById("sentenceOriginalPlay").addEventListener("click", () => {
-      if (sentenceOriginalClip) playUrl(sentenceOriginalClip);
-      else if (currentStep1?.audio_url) playUrl(currentStep1.audio_url);
-    });
-    document.getElementById("sentenceOriginalTts").addEventListener("click", async () => {
-      const text = document.getElementById("sentenceOriginalText").textContent || "";
-      try {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, voice: reportVoice }),
-        });
-        const data = await res.json();
-        if (data?.ok && data.url) playUrl(data.url);
-        else speakStandardFallback(text, reportVoice);
-      } catch {
-        speakStandardFallback(text, reportVoice);
-      }
-    });
-
-    document.getElementById("sentenceFileInput").addEventListener("change", async (event) => {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      try {
-        document.getElementById("sentenceResult").classList.remove("hidden");
-        document.getElementById("sentenceResult").textContent = uiCopy("正在转换音频…", "Converting audio…");
-        const converted = await convertFileToWav16k(file);
-        setSentenceBlob(converted);
-        document.getElementById("sentenceResult").classList.add("hidden");
-      } catch (error) {
-        document.getElementById("sentenceResult").classList.remove("hidden");
-        document.getElementById("sentenceResult").textContent = error.message;
-      }
-    });
-
-    document.getElementById("sentenceRecordBtn").addEventListener("click", async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const src = ctx.createMediaStreamSource(stream);
-        const proc = ctx.createScriptProcessor(4096, 1, 1);
-        const chunks = [];
-        proc.onaudioprocess = (event) => chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
-        src.connect(proc);
-        proc.connect(ctx.destination);
-        sentenceRecState = { stream, ctx, src, proc, chunks };
-        document.getElementById("sentenceRecordBtn").disabled = true;
-        document.getElementById("sentenceStopBtn").disabled = false;
-      } catch (error) {
-        setStatus(uiCopy(`无法打开麦克风：${error.message}`, `Could not open microphone: ${error.message}`));
-      }
-    });
-
-    document.getElementById("sentenceStopBtn").addEventListener("click", async () => {
-      if (!sentenceRecState) return;
-      const state = sentenceRecState;
-      sentenceRecState = null;
-      state.proc.disconnect();
-      state.src.disconnect();
-      state.stream.getTracks().forEach((track) => track.stop());
-      const total = state.chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-      const merged = new Float32Array(total);
-      let offset = 0;
-      for (const chunk of state.chunks) {
-        merged.set(chunk, offset);
-        offset += chunk.length;
-      }
-      const sampleRate = state.ctx.sampleRate;
-      await state.ctx.close();
-      setSentenceBlob(encodeWav(merged, sampleRate));
-      document.getElementById("sentenceRecordBtn").disabled = false;
-      document.getElementById("sentenceStopBtn").disabled = true;
-    });
-
-    document.getElementById("scoreSentenceBtn").addEventListener("click", async () => {
-      if (!sentenceBlob || sentenceIndex < 0) return;
-      const section = (window.__sectionData || [])[sentenceIndex] || {};
-      const targetText = document.getElementById("sentenceTargetText").value.trim();
-      if (!targetText) return;
-      const form = new FormData();
-      form.append("audio", sentenceBlob, "sentence_practice.wav");
-      form.append("target_text", targetText);
-      form.append("original_text", section.original || "");
-      form.append("original_clip_url", sentenceOriginalClip);
-      form.append("voice", reportVoice);
-      form.append("locale", document.documentElement.lang || "zh-Hans");
-      beginProcessing(
-        uiCopy("单句评分中", "Scoring your sentence"),
-        uiCopy("正在转写重练句子并与目标句逐词对齐。", "Transcribing the retake and aligning it with the target sentence."),
-      );
-      try {
-        const res = await fetch("/api/practice_sentence", { method: "POST", body: form });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || res.statusText);
-        completeProcessing();
-        const result = document.getElementById("sentenceResult");
-        result.classList.remove("hidden");
-        const score = data.score;
-        result.innerHTML = `
-          <div class="score-row">
-            <span>${uiCopy("单句准确度", "Sentence accuracy")}</span>
-            <strong class="sentence-score">${score == null ? "—" : score}</strong>
-          </div>
-          <p>${score == null ? escHtml(uiCopy("离线模式没有 ASR 分数；配置 DASHSCOPE_API_KEY 后可评分。", "Offline mode cannot produce an ASR score. Configure DASHSCOPE_API_KEY to score it.")) : escHtml(uiCopy(`识别为：${data.recognized_text}`, `Recognized as: ${data.recognized_text}`))}</p>
-          <p class="sub">${uiCopy("目标词数", "Target words")} ${data.target_word_count ?? "—"} · ${uiCopy("匹配词数", "Matched words")} ${data.matched_words ?? "—"} · ${uiCopy("录音质量", "Audio quality")} ${data.audio_quality?.score ?? "—"}/100</p>
-          <div class="sentence-actions">
-            ${data.original_clip_url ? `<button type="button" class="mini-btn" onclick="playUrl('${data.original_clip_url}')">🎙️ ${uiCopy("再听原句", "Original sentence")}</button>` : ""}
-            <button type="button" class="mini-btn" id="sentenceRetakePlay">${uiCopy("播放我的重练", "Play my retake")}</button>
-            ${data.tts?.ok ? `<button type="button" class="mini-btn" onclick="playUrl('${data.tts.url}')">🔊 ${uiCopy("听标准示范", "Model audio")}</button>` : ""}
-          </div>`;
-        document.getElementById("sentenceRetakePlay")?.addEventListener("click", () => {
-          const audio = document.getElementById("sentenceAudio");
-          audio.currentTime = 0;
-          audio.play().catch(() => {});
-        });
-      } catch (error) {
-        failProcessing(error.message);
-        setStatus(error.message);
-      }
-    });
-
-    function scoreBand(score) {
-      const value = Number(score);
-      if (!Number.isFinite(value) || value < 60) return "red";
-      if (value < 75) return "yellow";
-      if (value < 90) return "green";
-      return "blue";
-    }
-
-    function renderScoreCards(scores) {
-      const items = [
-        ["发音清晰度", "Pronunciation clarity", scores.clarity_score],
-        ["语法正确度", "Grammar", scores.grammar_score],
-        ["流利度与表现", "Fluency & delivery", scores.fluency_score],
-        ["内容与结构", "Content & structure", scores.structure_score],
-      ];
-      return items.map(([zh, en, score]) => {
-        const numeric = Number(score);
-        const safeScore = Number.isFinite(numeric) ? Math.max(0, Math.min(100, numeric)) : 0;
-        return `
-          <div class="score-pill score-band-${scoreBand(safeScore)}">
-            <span class="lbl">${uiCopy(zh, en)}</span>
-            <div class="score-meter-row">
-              <div class="score-bar-shell">
-                <i class="score-bar-fill" style="width:${safeScore}%"></i>
-              </div>
-              <strong class="num">${Number.isFinite(numeric) ? numeric : "—"}</strong>
-            </div>
-          </div>`;
-      }).join("");
-    }
-
     function renderStep3(r) {
       const sc = r.scores || {};
-      document.getElementById("scoreGrid").innerHTML = renderScoreCards(sc);
+      document.getElementById("scoreGrid").innerHTML = `
+        <div class="score-pill"><div class="num">${sc.clarity_score ?? "—"}</div><div class="lbl">发音清晰度</div></div>
+        <div class="score-pill"><div class="num">${sc.grammar_score ?? "—"}</div><div class="lbl">语法正确度</div></div>
+        <div class="score-pill"><div class="num">${sc.fluency_score ?? "—"}</div><div class="lbl">流利度与表现</div></div>
+        <div class="score-pill"><div class="num">${sc.structure_score ?? "—"}</div><div class="lbl">内容与结构</div></div>
+      `;
 
       const sum = r.summary || {};
       const pri = (sum.top_two_priorities || []).map(x => `<li>${escHtml(x)}</li>`).join("");
@@ -1901,16 +1144,11 @@
         ? r.script_sections
         : (r.polished_script ? [{ section: "参考改写稿", original: r.confirmed_transcript || "", revised: r.polished_script, why: "调整为更自然的上台口语表达。" }] : []);
       window.__sectionTexts = sections.map(s => s.revised || "");
-      window.__sectionData = sections;
       document.getElementById("scriptSectionsBox").innerHTML = sections.map((s, idx) => `
         <div class="section-card">
           <div class="section-hdr">
             <span class="section-title">${escHtml(s.section || ("第 " + (idx + 1) + " 段"))}</span>
-            <div class="section-buttons">
-              ${s.orig_slice_url ? `<button type="button" class="mini-btn" onclick="playUrl('${s.orig_slice_url}')">🎙️ 听原句</button>` : ""}
-              <button type="button" class="mini-btn" data-sentence-practice="${idx}">✎ 单句练习</button>
-              <button type="button" id="secTtsBtn_${idx}" class="mini-btn" onclick="playSectionTts(${idx})">🔊 听这一段示范</button>
-            </div>
+            <button type="button" id="secTtsBtn_${idx}" class="mini-btn" style="margin:0;" onclick="playSectionTts(${idx})">🔊 听这一段示范</button>
           </div>
           <div class="grid-2" style="gap:12px;">
             <div class="orig-col">
@@ -1940,7 +1178,6 @@
           <span class="word-red">${escHtml(p.word)}</span> <span class="sub">[${p.start_s}s – ${p.end_s}s]</span>
           <div style="margin-top:4px;">${escHtml(p.issue)}</div>
           <div class="sub">建议：${escHtml(p.tip)}</div>
-          <div class="sub">${uiCopy("证据", "Evidence")}：${escHtml(pronunciationEvidence(p))}</div>
           <div>
             <button type="button" class="mini-btn" onclick="playUrl('${p.orig_slice_url}')">🎙️ 听我原声</button>
             ${reportTtsButton(p.word, "听标准发音", p.tts)}
@@ -1970,7 +1207,7 @@
         "<ul>" + (r.structure_feedback || []).map(s => `<li>${escHtml(s)}</li>`).join("") + "</ul>";
 
       const gRows = (r.grammar_notes || []).map(g =>
-        `<tr><td>${escHtml(g.original)}${g.orig_slice_url ? `<br><button type="button" class="mini-btn report-clip-btn" onclick="playUrl('${g.orig_slice_url}')">🎙️ 听原声</button>` : ""}</td><td><strong>${escHtml(g.revised)}</strong></td><td>${escHtml(g.reason)}</td></tr>`
+        `<tr><td>${escHtml(g.original)}</td><td><strong>${escHtml(g.revised)}</strong></td><td>${escHtml(g.reason)}</td></tr>`
       ).join("");
       document.getElementById("grammarTable").innerHTML = gRows
         ? `<table><tr><th>原句</th><th>修改建议</th><th>理由</th></tr>${gRows}</table>`

@@ -1,6 +1,5 @@
 """Local HTTP server for PresentaCoach (AIE1903 Group 3 Final Project)."""
 import json
-import io
 import mimetypes
 import re
 import socket
@@ -14,14 +13,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import soundfile as sf
 
-from acoustic_metrics import (
-    analyze_acoustics,
-    assess_audio_quality,
-    delivery_clip_bounds,
-    load_mono_16k,
-    slice_wav_bytes,
-)
-from alignment import compare_script_to_transcript, phrase_time, word_match_score
+from acoustic_metrics import analyze_acoustics, delivery_clip_bounds, load_mono_16k, slice_wav_bytes
 from cloud_clients import (
     _locate_flag_time,
     step1_transcribe_and_check,
@@ -124,7 +116,7 @@ class FormData:
 
 def _delivery_demo(
     item: dict, transcript: str, segments: list[dict], wav_path: Path,
-    *, verify: bool, word_timings: list[dict] | None = None,
+    *, verify: bool,
 ) -> tuple[str, tuple[float, float] | None, bool]:
     """Prefer a verified comparison, with a pause-bounded clip for reference."""
     phrase = str(item.get("phrase") or "")
@@ -134,10 +126,7 @@ def _delivery_demo(
     spoken_transcript = _spoken_words(transcript)
     spoken_segments = [{**segment, "text": _spoken_words(segment.get("text") or "")} for segment in segments]
     candidates = [demo]
-    anchor = (
-        phrase_time(phrase, word_timings or [], hint)
-        or _locate_flag_time(phrase_words, spoken_transcript, spoken_segments, hint)
-    )
+    anchor = _locate_flag_time(phrase_words, spoken_transcript, spoken_segments, hint)
     if anchor:
         candidates.extend(
             segment["text"] for segment in segments
@@ -148,19 +137,11 @@ def _delivery_demo(
     reference = (demo, None, False)
     audio, sample_rate = load_mono_16k(wav_path)
     for candidate in candidates:
-        spoken_candidate = _spoken_words(candidate)
-        if (
-            len(spoken_candidate.split()) < 2
-            or not phrase_words
-            or f" {phrase_words} " not in f" {spoken_candidate} "
-            or spoken_candidate in checked
-        ):
+        words = _spoken_words(candidate)
+        if len(words.split()) < 2 or not phrase_words or f" {phrase_words} " not in f" {words} " or words in checked:
             continue
-        checked.add(spoken_candidate)
-        loc = (
-            phrase_time(candidate, word_timings or [], hint)
-            or _locate_flag_time(spoken_candidate, spoken_transcript, spoken_segments, hint)
-        )
+        checked.add(words)
+        loc = _locate_flag_time(words, spoken_transcript, spoken_segments, hint)
         if not loc:
             continue
         bounds = delivery_clip_bounds(audio, sample_rate, *loc)
@@ -175,40 +156,9 @@ def _delivery_demo(
         except Exception as exc:
             print(f"Could not verify delivery clip: {type(exc).__name__}", flush=True)
             break
-        if _spoken_words(heard) == spoken_candidate:
+        if _spoken_words(heard) == words:
             return candidate, bounds, True
     return reference
-
-
-def _quote_location(
-    text: str,
-    confirmed_text: str,
-    segments: list[dict],
-    word_timings: list[dict],
-    hint_s: float | None = None,
-) -> tuple[float, float] | None:
-    return (
-        phrase_time(text, word_timings, hint_s)
-        or _locate_flag_time(_spoken_words(text), _spoken_words(confirmed_text), segments, hint_s)
-    )
-
-
-def _audio_slice_url(
-    audio_id: str,
-    bounds: tuple[float, float] | None,
-    *,
-    delivery: bool = False,
-) -> str:
-    if not bounds:
-        return ""
-    start_s, end_s = bounds
-    suffix = "&delivery=1" if delivery else ""
-    clip_start = start_s if delivery else max(0.0, start_s - 0.08)
-    clip_end = end_s if delivery else end_s + 0.18
-    return (
-        f"/slice-audio?file={audio_id}&start={clip_start:.2f}"
-        f"&end={clip_end:.2f}{suffix}"
-    )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -381,9 +331,7 @@ class Handler(BaseHTTPRequestHandler):
             keywords = str(form.getfirst("keywords") or "")
             ppt_outline = str(form.getfirst("ppt_outline") or "")
             sample_key = str(form.getfirst("sample_key") or "")
-            existing_audio_id = str(form.getfirst("existing_audio_id") or "")
             locale = str(form.getfirst("locale") or "zh-Hans")
-            script_text = str(form.getfirst("script_text") or "")
 
             if sample_key == "eng_demo":
                 if not MIDTERM_ENG_SAMPLE.is_file():
@@ -391,12 +339,6 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 audio_id = "__midterm_eng__"
                 wav_path = MIDTERM_ENG_SAMPLE
-            elif existing_audio_id:
-                wav_path = _resolve_audio_path(existing_audio_id)
-                if wav_path is None:
-                    self._json(404, {"error": "saved audio not found"})
-                    return
-                audio_id = _safe_name(existing_audio_id)
             else:
                 upload = form.getfile("audio")
                 if upload is None:
@@ -428,7 +370,6 @@ class Handler(BaseHTTPRequestHandler):
                     keywords=keywords,
                     ppt_outline=ppt_outline,
                     locale=locale,
-                    script_text=script_text,
                 )
             except Exception as exc:
                 self._json(500, {"error": str(exc)})
@@ -445,33 +386,6 @@ class Handler(BaseHTTPRequestHandler):
                     ),
                     "acoustics": acoustics,
                     "asr": asr_out,
-                },
-            )
-            return
-
-        if path == "/api/upload_audio":
-            form = self._parse_multipart_form()
-            item = form.getfile("audio")
-            if item is None or not item.data:
-                self._json(400, {"error": "missing audio file"})
-                return
-            try:
-                x, sr = load_mono_16k(item.data)
-                quality = assess_audio_quality(x, sr)
-                ts = time.strftime("%Y%m%d_%H%M%S")
-                orig_name = item.filename or "project.wav"
-                audio_id = _safe_name(f"{ts}_{orig_name}")
-                wav_path = RECORDINGS_DIR / audio_id
-                sf.write(str(wav_path), x, sr)
-            except Exception as exc:
-                self._json(400, {"error": f"could not save audio: {exc}"})
-                return
-            self._json(
-                200,
-                {
-                    "audio_id": audio_id,
-                    "audio_url": f"/recording-audio/{audio_id}",
-                    "audio_quality": quality,
                 },
             )
             return
@@ -495,13 +409,6 @@ class Handler(BaseHTTPRequestHandler):
                 acoustics = analyze_acoustics(wav_path)
                 confirmed_text = str(req.get("confirmed_transcript") or "")
                 segments = list(req.get("segments") or [])
-                word_timings = list(req.get("words") or [])
-                if not word_timings:
-                    word_timings = [
-                        word
-                        for segment in segments
-                        for word in (segment.get("words") or [])
-                    ]
                 tts_voice = str(req.get("tts_voice") or "female").strip()
                 word_count = len([w for w in confirmed_text.split() if w.strip()])
                 dur_s = float(acoustics.get("duration_s") or 0.0)
@@ -574,7 +481,6 @@ class Handler(BaseHTTPRequestHandler):
                 acoustics["pace_verdict"] = pace_verdict
 
                 ppt_outline = str(req.get("ppt_outline") or "")
-                script_text = str(req.get("script_text") or "")
                 report = step2_analyze_with_audio_llm(
                     wav_path=wav_path,
                     acoustics=acoustics,
@@ -589,51 +495,21 @@ class Handler(BaseHTTPRequestHandler):
                     target_speed=target_speed,
                     ppt_outline=ppt_outline,
                     locale=locale,
-                    script_text=script_text,
                 )
 
                 # Attach original slice URL + TTS standard audio URL for flagged words & phrases
                 for item in report.get("pronunciation_flags", []):
-                    hint_s = (
-                        float(item["start_s"])
-                        if item.get("start_s") is not None
-                        else None
-                    )
-                    loc = _quote_location(
+                    loc = _locate_flag_time(
                         str(item.get("word") or ""), confirmed_text, segments,
-                        word_timings, hint_s,
+                        float(item["start_s"]) if item.get("start_s") is not None else None,
                     )
                     if loc:
                         item["start_s"], item["end_s"] = round(loc[0], 2), round(loc[1], 2)
                     s = float(item.get("start_s", 0.0))
                     e = float(item.get("end_s", s + 0.8))
-                    item["orig_slice_url"] = _audio_slice_url(
-                        audio_id, (s, e), delivery=False
+                    item["orig_slice_url"] = (
+                        f"/slice-audio?file={audio_id}&start={max(0.0, s - 0.15):.2f}&end={e + 0.15:.2f}"
                     )
-                    matched_word = next(
-                        (
-                            word
-                            for word in word_timings
-                            if abs(float(word.get("start_s") or 0.0) - s) <= 0.12
-                        ),
-                        next(
-                            (
-                                word
-                                for word in word_timings
-                                if str(word.get("normalized") or "").casefold()
-                                == _spoken_words(str(item.get("word") or ""))
-                            ),
-                            None,
-                        ),
-                    )
-                    item["evidence"] = {
-                        "start_s": round(s, 3),
-                        "end_s": round(e, 3),
-                        "asr_confidence": (matched_word or {}).get("confidence"),
-                        "uncertain": bool((matched_word or {}).get("uncertain")),
-                        "audio_quality_score": (acoustics.get("quality") or {}).get("score"),
-                        "source": "word-timing + Audio-LLM pronunciation assessment",
-                    }
                     tts_info = synthesize_tts_clip(
                         str(item.get("word") or ""), prefix="word", voice=tts_voice
                     )
@@ -643,7 +519,6 @@ class Handler(BaseHTTPRequestHandler):
                     demo, loc, verified = _delivery_demo(
                         item, confirmed_text, segments, wav_path,
                         verify=req.get("verify_delivery_audio") is True,
-                        word_timings=word_timings,
                     )
                     item["orig_slice_url"] = ""
                     item["orig_clip_verified"] = verified
@@ -655,57 +530,12 @@ class Handler(BaseHTTPRequestHandler):
                     if loc:
                         item["start_s"], item["end_s"] = loc
                         item["orig_slice_url"] = (
-                            _audio_slice_url(audio_id, loc, delivery=True)
+                            f"/slice-audio?file={audio_id}&start={loc[0]:.2f}&end={loc[1]:.2f}&delivery=1"
                         )
                     item["tts"] = synthesize_tts_clip(demo, prefix="phrase", voice=tts_voice)
 
-                for section in report.get("script_sections", []):
-                    loc = _quote_location(
-                        str(section.get("original") or ""),
-                        confirmed_text,
-                        segments,
-                        word_timings,
-                    )
-                    section["orig_slice_url"] = _audio_slice_url(
-                        audio_id, loc, delivery=False
-                    )
-
-                for note in report.get("grammar_notes", []):
-                    loc = _quote_location(
-                        str(note.get("original") or ""),
-                        confirmed_text,
-                        segments,
-                        word_timings,
-                    )
-                    note["orig_slice_url"] = _audio_slice_url(
-                        audio_id, loc, delivery=False
-                    )
-
-                for field in ("structure_flags", "strength_flags"):
-                    for item in report.get(field, []):
-                        loc = _quote_location(
-                            str(item.get("phrase") or ""),
-                            confirmed_text,
-                            segments,
-                            word_timings,
-                        )
-                        item["orig_slice_url"] = _audio_slice_url(
-                            audio_id, loc, delivery=False
-                        )
-
                 report["acoustics"] = acoustics
                 report["audio_id"] = audio_id
-                report["audio_quality"] = acoustics.get("quality", {})
-                report["intelligibility"] = req.get("intelligibility") or {}
-                report["script_alignment"] = (
-                    compare_script_to_transcript(script_text, confirmed_text)
-                    if script_text
-                    else req.get("script_alignment") or {}
-                )
-                report["words"] = word_timings
-                report["word_alignment_source"] = str(
-                    req.get("word_alignment_source") or ""
-                )
                 report["confirmed_transcript"] = str(req.get("confirmed_transcript") or "")
 
                 history_entry = {
@@ -731,60 +561,6 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             self._json(200, report)
-            return
-
-        if path == "/api/practice_sentence":
-            form = self._parse_multipart_form()
-            audio_file = form.getfile("audio")
-            target_text = str(form.getfirst("target_text") or "").strip()
-            original_text = str(form.getfirst("original_text") or "").strip()
-            requested_voice = str(form.getfirst("voice") or "female")
-            if audio_file is None or not audio_file.data:
-                self._json(400, {"error": "missing sentence audio"})
-                return
-            if not target_text:
-                self._json(400, {"error": "missing target text"})
-                return
-
-            try:
-                waveform, sample_rate = load_mono_16k(audio_file.data)
-                quality = assess_audio_quality(waveform, sample_rate)
-                wav_buffer = io.BytesIO()
-                sf.write(wav_buffer, waveform, sample_rate, format="WAV")
-                recognized = transcribe_playback_clip(wav_buffer.getvalue()) if get_api_key() else ""
-                match = (
-                    word_match_score(target_text, recognized)
-                    if recognized
-                    else {
-                        "score": None,
-                        "matched_words": 0,
-                        "reference_words": len(_spoken_words(target_text).split()),
-                        "spoken_words": [],
-                    }
-                )
-                self._json(
-                    200,
-                    {
-                        "ok": True,
-                        "mode": "live_cloud_api" if get_api_key() else "offline_demo_no_asr",
-                        "recognized_text": recognized,
-                        "target_text": target_text,
-                        "original_text": original_text,
-                        "score": match["score"],
-                        "matched_words": match["matched_words"],
-                        "target_word_count": match["reference_words"],
-                        "spoken_words": match["spoken_words"],
-                        "audio_quality": quality,
-                        "original_clip_url": str(form.getfirst("original_clip_url") or ""),
-                        "tts": synthesize_tts_clip(
-                            target_text,
-                            prefix="sentence",
-                            voice=requested_voice,
-                        ),
-                    },
-                )
-            except Exception as exc:
-                self._json(500, {"error": str(exc)})
             return
 
         if path == "/api/tts":

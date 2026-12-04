@@ -47,37 +47,8 @@ class FrontendI18nTests(unittest.TestCase):
             "clearFileBtn",
             "ttsVoice",
             "reportVoice",
-            "homeView",
-            "createProjectBtn",
-            "processingOverlay",
-            "scriptDraft",
-            "sentencePracticeModal",
-            "scoreGrid",
         ):
             self.assertIn(f'id="{element_id}"', html)
-
-    def test_audio_pipeline_modules_are_present(self):
-        acoustic = (APP_DIR / "acoustic_metrics.py").read_text(encoding="utf-8")
-        alignment = (APP_DIR / "alignment.py").read_text(encoding="utf-8")
-        server = (APP_DIR / "server.py").read_text(encoding="utf-8")
-        self.assertIn("def assess_audio_quality", acoustic)
-        self.assertIn("def build_word_timings", alignment)
-        self.assertIn("def phrase_time", alignment)
-        self.assertIn("/api/practice_sentence", server)
-        self.assertIn("/api/upload_audio", server)
-
-    def test_report_and_home_interactions_are_present(self):
-        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-        theme = (STATIC_DIR / "theme.css").read_text(encoding="utf-8")
-        self.assertIn('id="targetMin" type="range"', html)
-        self.assertIn("beginProcessing(", html)
-        self.assertLess(
-            html.index("safe = safe.replace(/\\s*\\/\\s*/g"),
-            html.index("safe = safe.replace(/\\*\\*([^*]+)\\*\\*/g"),
-        )
-        self.assertIn("persistActiveProject(", html)
-        for band in ("red", "yellow", "green", "blue"):
-            self.assertIn(f".score-band-{band} .score-bar-fill", theme)
 
     def test_cloud_explanation_languages(self):
         self.assertEqual(_explanation_language("zh-Hans"), "Simplified Chinese")
