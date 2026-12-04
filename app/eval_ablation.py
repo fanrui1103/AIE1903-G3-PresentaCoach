@@ -1,17 +1,22 @@
-"""Ablation & API-selection benchmark for PresentaCoach (Issue #5 + Lecture 6 Slide 48/51).
+"""Ablation & Cross-Provider API Benchmark for PresentaCoach (Issue #5 + Lecture 6 Slide 48/51).
 
-Compares:
-1) ASR step: `qwen3-asr-flash` (dedicated ASR) vs `qwen3-omni-flash` (general audio LLM transcription)
+Compares on every clip in `samples/` and `samples/ablation/`:
+1) ASR step: `qwen3-asr-flash` (dedicated ASR) vs `qwen3-omni-flash` (general Omni transcription)
 2) Coaching step:
    - Text-Only Baseline (`qwen-plus`, transcript only — mimics standard ASR -> Text-LLM -> TTS)
    - Raw Audio-LLM (`qwen3-omni-flash` without local VAD/F0/WPM metrics)
    - Full PresentaCoach (`qwen3-omni-flash` + local VAD/F0/WPM + VAD timestamp alignment + anti-accent-bias)
-3) TTS step: `qwen3-tts-flash` synthesis latency & output size
+   - Cross-provider OpenRouter Audio-LLMs (when `OPENROUTER_API_KEY` has credits & non-HK/CN IP):
+       * `google/gemini-3.8-flash`
+       * `openai/gpt-audio-mini`
+       * `mistralai/voxtral-small-24b-2507`
+3) TTS step: `qwen3-tts-flash` synthesis latency & output cache behavior
 
-Outputs JSON to `app/cache/results/ablation_report.json` and prints a summary table.
+Outputs JSON to `app/cache/results/ablation_report.json`.
 """
 import base64
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -28,7 +33,13 @@ from cloud_clients import (  # noqa: E402
     step2_analyze_with_audio_llm,
     synthesize_tts_clip,
 )
-from config import RESULTS_DIR, SAMPLES_DIR, get_api_key, get_model_names  # noqa: E402
+from config import RESULTS_DIR, SAMPLES_DIR, get_api_key, get_model_names, load_env_file  # noqa: E402
+
+OPENROUTER_CANDIDATES = [
+    "google/gemini-3.8-flash",
+    "openai/gpt-audio-mini",
+    "mistralai/voxtral-small-24b-2507",
+]
 
 
 def _bench_omni_asr(wav_path: Path, api_key: str, models: dict) -> dict:
@@ -134,41 +145,109 @@ def _run_omni_no_acoustics(wav_path: Path, transcript: str, target_minutes: floa
     return parsed
 
 
-def run_benchmark() -> dict:
+def _run_openrouter_audio_coach(
+    model_id: str,
+    wav_path: Path,
+    acoustics: dict,
+    transcript: str,
+    target_minutes: float,
+    or_key: str,
+) -> dict:
+    """Benchmark an OpenRouter Audio-LLM (Gemini 3.8 Flash / GPT-Audio-Mini / Voxtral Small) on the same clip."""
+    b64 = base64.b64encode(wav_path.read_bytes()).decode("ascii")
+    prompt = (
+        "You are PresentaCoach, an English university presentation coach. "
+        "Listen directly to the attached audio AND check the transcript + local VAD/WPM cues below.\n"
+        "Do NOT penalize non-native English accents (evaluate strictly on intelligibility, stress, pacing, pauses).\n"
+        f"Target duration: {target_minutes} min.\n"
+        f"Local acoustics: {json.dumps(acoustics, ensure_ascii=False)}\n"
+        f"Transcript: {transcript}\n\n"
+        "Return ONLY valid JSON with this schema (Simplified Chinese for explanations/critiques):\n"
+        '{"scores": {"clarity_score": 0-100, "grammar_score": 0-100, "fluency_score": 0-100, "structure_score": 0-100}, '
+        '"pronunciation_flags": [{"word": "word", "issue": "Chinese issue"}], '
+        '"delivery_flags": [{"phrase": "phrase", "issue": "Chinese delivery/pause/stress issue"}], '
+        '"critique_delivery": "一段话锐评：上台表现、语速、停顿与重音"}'
+    )
+    headers = {
+        "Authorization": f"Bearer {or_key}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://github.com/fanrui1103/AIE1903-G3-PresentaCoach",
+        "X-Title": "PresentaCoach-Ablation",
+    }
+    body = {
+        "model": model_id,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "input_audio", "input_audio": {"data": b64, "format": "wav"}},
+                    {"type": "text", "text": prompt},
+                ],
+            }
+        ],
+        "temperature": 0.2,
+    }
+    t0 = time.time()
+    try:
+        r = requests.post("https://openrouter.ai/api/v1/chat/completions", headers=headers, json=body, timeout=120)
+        ms = int((time.time() - t0) * 1000)
+        if not r.ok:
+            return {"ok": False, "model": model_id, "status": r.status_code, "elapsed_ms": ms, "error": r.text[:240]}
+        content = r.json()["choices"][0]["message"]["content"]
+        if isinstance(content, list):
+            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+        parsed = _extract_json_block(content)
+        return {
+            "ok": True,
+            "model": model_id,
+            "elapsed_ms": ms,
+            "scores": parsed.get("scores"),
+            "pronunciation_flags_count": len(parsed.get("pronunciation_flags", [])),
+            "pronunciation_words": [x.get("word") for x in parsed.get("pronunciation_flags", []) if isinstance(x, dict)],
+            "delivery_flags_count": len(parsed.get("delivery_flags", [])),
+            "critique_delivery": parsed.get("critique_delivery", ""),
+        }
+    except Exception as exc:
+        return {"ok": False, "model": model_id, "elapsed_ms": int((time.time() - t0) * 1000), "error": str(exc)[:240]}
+
+
+def run_benchmark(include_openrouter: bool = True) -> dict:
+    load_env_file()
     api_key = get_api_key()
     if not api_key:
         raise RuntimeError("DASHSCOPE_API_KEY is required in .env to run live ablation benchmark.")
+    or_key = os.environ.get("OPENROUTER_API_KEY", "").strip() if include_openrouter else ""
     models = get_model_names()
 
-    clips = [
-        p for p in [
-            SAMPLES_DIR / "rehearsal_demo_procrastination.wav",
-            SAMPLES_DIR / "librispeech_eng_6930-75918-0000.wav",
-        ]
-        if p.is_file()
-    ]
+    clips = []
     extra_dir = SAMPLES_DIR / "ablation"
     if extra_dir.is_dir():
         clips.extend(sorted(extra_dir.glob("*.wav")))
+    for p in (SAMPLES_DIR / "rehearsal_demo_procrastination.wav", SAMPLES_DIR / "librispeech_eng_6930-75918-0000.wav"):
+        if p.is_file():
+            clips.append(p)
 
-    report = {"timestamp": time.strftime("%Y-%m-%d %H:%M:%S"), "models": models, "clips": []}
+    report = {
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "models": models,
+        "openrouter_enabled": bool(or_key),
+        "openrouter_candidates": OPENROUTER_CANDIDATES if or_key else [],
+        "clips": [],
+    }
 
     for wav_path in clips:
         print(f"\n=== Benchmarking: {wav_path.name} ===", flush=True)
         ac = analyze_acoustics(wav_path)
 
-        # 1. ASR Comparison: dedicated qwen3-asr-flash vs general qwen3-omni-flash
         asr_ded = _bench_dedicated_asr(wav_path, api_key, models)
         asr_omni = _bench_omni_asr(wav_path, api_key, models)
         transcript = asr_ded.get("text") or asr_omni.get("text") or ""
         ac["word_count"] = len(transcript.split())
         ac["actual_wpm"] = round(ac["word_count"] / (ac["duration_s"] / 60.0), 1) if ac["duration_s"] > 0 else 0.0
 
-        # 2. Step 1 timestamp drift check (raw Omni vs VAD-realigned)
         step1 = step1_transcribe_and_check(wav_path, ac, "", 3.0, "")
         seg_end = max((float(s.get("end_s", 0)) for s in step1.get("segments", [])), default=0.0)
 
-        # 3. Coaching ablation: Text-only vs Raw Audio-LLM vs Full PresentaCoach
         text_base = _run_text_only_baseline(transcript, 3.0, api_key, models, text_model="qwen-plus")
         omni_raw = _run_omni_no_acoustics(wav_path, transcript, 3.0, api_key, models)
         full_coach = step2_analyze_with_audio_llm(
@@ -184,7 +263,14 @@ def run_benchmark() -> dict:
             keywords="",
         )
 
-        # 4. TTS latency check (use a fresh uncached probe phrase per clip)
+        or_results = {}
+        if or_key:
+            for mid in OPENROUTER_CANDIDATES:
+                or_res = _run_openrouter_audio_coach(mid, wav_path, ac, transcript, 3.0, or_key)
+                or_results[mid] = or_res
+                status_str = f"scores={or_res.get('scores')} pron={or_res.get('pronunciation_words')} ({or_res.get('elapsed_ms')}ms)" if or_res.get("ok") else f"FAILED {or_res.get('status', '')}: {or_res.get('error', '')[:90]}"
+                print(f"  OpenRouter [{mid}]: {status_str}", flush=True)
+
         t_tts0 = time.time()
         tts_res = synthesize_tts_clip("First, / let us look at the **key** takeaway.", prefix="bench")
         tts_ms = int((time.time() - t_tts0) * 1000)
@@ -211,18 +297,20 @@ def run_benchmark() -> dict:
                 "full_presentacoach": {
                     "elapsed_ms": full_coach.get("elapsed_ms"),
                     "scores": full_coach.get("scores"),
+                    "pronunciation_words": [x.get("word") for x in full_coach.get("pronunciation_flags", []) if isinstance(x, dict)],
                     "delivery_flags_count": len(full_coach.get("delivery_flags", [])),
                     "structure_flags_count": len(full_coach.get("structure_flags", [])),
                     "sections_count": len(full_coach.get("script_sections", [])),
                     "critique_delivery": full_coach.get("critique_delivery"),
                 },
+                "openrouter_models": or_results,
             },
             "tts_probe": {"ms": tts_ms, "ok": tts_res.get("ok"), "cached": tts_res.get("cached", False)},
         }
         report["clips"].append(entry)
         print(
             f"  ASR: qwen3-asr={asr_ded.get('elapsed_ms')}ms ({asr_ded.get('word_count')}w) vs omni={asr_omni.get('elapsed_ms')}ms ({asr_omni.get('word_count')}w)\n"
-            f"  Real dur={ac['duration_s']}s, WPM={ac['actual_wpm']}, LongPauses={ac['long_pause_count']} | RawOmni est dur={omni_raw.get('estimated_duration_s')}s, est WPM={omni_raw.get('estimated_wpm')}, est pauses={omni_raw.get('estimated_long_pauses')}\n"
+            f"  Real dur={ac['duration_s']}s, WPM={ac['actual_wpm']}, LongPauses={ac['long_pause_count']} | RawOmni est dur={omni_raw.get('estimated_duration_s')}s, est WPM={omni_raw.get('estimated_wpm')}\n"
             f"  Text-only={text_base.get('scores')} ({text_base.get('elapsed_ms')}ms) vs Full={full_coach.get('scores')} ({full_coach.get('elapsed_ms')}ms)",
             flush=True,
         )
