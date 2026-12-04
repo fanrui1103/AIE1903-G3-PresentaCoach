@@ -337,7 +337,10 @@
     "建议重音与断句：": "Suggested stress and phrasing:",
     "长句中间缺少换气停顿，听众来不及抓重点。":
       "The long sentence has no breath pause, so listeners cannot catch the main point.",
-    "🎙️ 听整段原录音": "Play the original recording",
+    "🎙️ 回听已核对原声": "Play verified original audio",
+    "🎙️ 回听原声片段（参考）": "Play original clip (reference)",
+    "🎙️ 听整段原录音": "Play the full original recording",
+    "未能定位这段原声": "Could not locate this part of the recording",
     "🔊 听示范断句 (本地)": "Hear model phrasing (local)",
     "本次录音实测": "Recording duration",
     "从“搭建服务”跳到“对比结果”缺少口语过渡，建议直接补一句：'To see if this actually helps, we ran a comparison...'。":

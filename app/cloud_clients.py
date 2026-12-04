@@ -2,15 +2,63 @@
 import base64
 import hashlib
 import json
+import logging
 import re
 import time
 from difflib import SequenceMatcher
 from math import isclose, isfinite
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import requests
 
-from config import RESULTS_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
+from config import RESULTS_DIR, STEP_CACHE_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
+
+
+STEP_PROMPT_VERSION = "4"
+logger = logging.getLogger(__name__)
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _step_cache_path(prefix: str, parts: list) -> Path:
+    key = json.dumps(parts, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+    return STEP_CACHE_DIR / f"{prefix}_{digest}.json"
+
+
+def _step_cache_load(path: Path) -> dict | None:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(payload, dict) and isinstance(payload.get("result"), dict):
+        return {**payload["result"], "cached": True, "cached_at": payload.get("saved_at")}
+    return None
+
+
+def _step_cache_store(path: Path, result: dict) -> None:
+    temporary_path = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            temporary_path = Path(stream.name)
+            json.dump(
+                {"saved_at": time.strftime("%Y-%m-%d %H:%M:%S"), "result": result},
+                stream,
+                ensure_ascii=False,
+            )
+        temporary_path.replace(path)
+    except OSError as exc:
+        logger.warning("Could not save step cache: %s", exc)
+    finally:
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.warning("Could not remove temporary cache file: %s", exc)
 
 
 def _explanation_language(locale: str) -> str:
@@ -305,6 +353,28 @@ def step1_transcribe_and_check(
             ],
         }
 
+    audio_hash = _file_sha256(wav_path)
+    cache_path = _step_cache_path(
+        "step1",
+        [
+            audio_hash,
+            models["asr"],
+            models["audio_llm"],
+            models["base_url"],
+            STEP_PROMPT_VERSION,
+            {key: acoustics.get(key) for key in ("duration_s", "speech_start_s", "speech_end_s", "pauses")},
+            topic,
+            str(target_minutes),
+            keywords,
+            ppt_outline,
+            locale,
+        ],
+    )
+    cached = _step_cache_load(cache_path)
+    if cached is not None:
+        cached["mode"] = "cached"
+        return cached
+
     # Live DashScope Step 1A: dedicated ASR call (audio-only user message required by qwen3-asr-flash)
     audio_b64 = _encode_wav_b64(wav_path)
     asr_model = models["asr"]
@@ -381,6 +451,7 @@ def step1_transcribe_and_check(
         {"wav": wav_path.name, "duration_s": acoustics.get("duration_s"), "topic": topic},
         result,
     )
+    _step_cache_store(cache_path, result)
     return result
 
 
@@ -499,6 +570,33 @@ def step2_analyze_with_audio_llm(
             "critique_delivery": f"实测有效发声占比 {int(acoustics.get('speech_ratio', 0)*100)}%，长卡顿 {acoustics.get('long_pause_count', 0)} 处。建议在每次抛观点前停顿半秒给听众反应时间，把关键词重读出来。",
         }
 
+    audio_hash = _file_sha256(wav_path)
+    cache_path = _step_cache_path(
+        "step2",
+        [
+            audio_hash,
+            models["audio_llm"],
+            models["base_url"],
+            STEP_PROMPT_VERSION,
+            acoustics,
+            raw_transcript,
+            confirmed_transcript,
+            user_corrections,
+            topic,
+            audience,
+            str(target_minutes),
+            style_goal,
+            keywords,
+            target_speed,
+            ppt_outline,
+            locale,
+        ],
+    )
+    cached = _step_cache_load(cache_path)
+    if cached is not None:
+        cached["mode"] = "cached"
+        return cached
+
     audio_b64 = _encode_wav_b64(wav_path)
     omni_model = models["audio_llm"]
     url = models["base_url"].rstrip("/") + "/chat/completions"
@@ -514,7 +612,7 @@ def step2_analyze_with_audio_llm(
         "4. For `word` in pronunciation_flags and `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the UI can highlight it.\n"
         "5. For each delivery flag, use one complete sentence or clause for `phrase`. Copy the same text into `suggested_break`, adding only `/` for pauses and `**` around words to stress. Put any rewritten wording in `script_sections`, using the same pause and stress marks. Break a complete speech into 3 to 5 logical presentation stages in `script_sections`.\n"
         "6. STRICT JSON VALIDITY: Never put unescaped ASCII double quotes (\") inside any JSON string value (always escape as \\\" or use single quotes ').\n\n"
-        "7. Cover the most useful observations in each area and give a concrete practice action. The number of flags should reflect the available evidence. For short samples, comment only on what was recorded, and leave a list empty when there is no clear issue.\n\n"
+        "7. Review pronunciation, delivery, structure, and strengths carefully. An accurate transcript does not establish that sounds, stress, or linking were clear. For each audible pronunciation issue, quote the affected word and give one concrete tip. Prioritize the observations that would most improve the next take. For a short sample, assess only the recorded excerpt. Leave any list empty when the recording provides no clear evidence.\n\n"
         f"Topic: {topic or 'Auto-detect from speech (user left blank)'}\n"
         f"Audience: {audience or 'Professor & classmates'}\n"
         f"Target duration: {target_minutes} min | Target speaking speed: {target_speed}\n"
@@ -624,6 +722,7 @@ def step2_analyze_with_audio_llm(
         {"wav": wav_path.name, "topic": topic, "corrections": len(user_corrections)},
         parsed,
     )
+    _step_cache_store(cache_path, parsed)
     return parsed
 
 
