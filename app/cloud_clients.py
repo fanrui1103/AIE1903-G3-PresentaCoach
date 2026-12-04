@@ -12,10 +12,16 @@ from tempfile import NamedTemporaryFile
 
 import requests
 
+from alignment import (
+    build_word_timings,
+    compare_script_to_transcript,
+    extract_provider_word_timings,
+    intelligibility_estimate,
+)
 from config import RESULTS_DIR, STEP_CACHE_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
 
 
-STEP_PROMPT_VERSION = "4"
+STEP_PROMPT_VERSION = "6"
 logger = logging.getLogger(__name__)
 
 
@@ -297,6 +303,7 @@ def step1_transcribe_and_check(
     keywords: str,
     ppt_outline: str = "",
     locale: str = "zh-Hans",
+    script_text: str = "",
 ) -> dict:
     """
     Step 1: Transcribe practice audio and identify 0-3 low-confidence / ambiguous
@@ -308,7 +315,7 @@ def step1_transcribe_and_check(
     if not api_key:
         # Local demo fallback when no API key is configured yet.
         dur = acoustics.get("duration_s", 0.0)
-        return {
+        result = {
             "mode": "local_demo_no_key",
             "model_used": "offline-demo (configure .env DASHSCOPE_API_KEY for live cloud ASR)",
             "raw_transcript": (
@@ -352,6 +359,16 @@ def step1_transcribe_and_check(
                 },
             ],
         }
+        words = build_word_timings(result["segments"], acoustics)
+        result["words"] = words
+        result["word_alignment_source"] = "vad_weighted_alignment"
+        result["intelligibility"] = intelligibility_estimate(
+            result["segments"], acoustics.get("quality")
+        )
+        result["script_alignment"] = compare_script_to_transcript(
+            script_text, result["raw_transcript"]
+        )
+        return result
 
     audio_hash = _file_sha256(wav_path)
     cache_path = _step_cache_path(
@@ -368,6 +385,7 @@ def step1_transcribe_and_check(
             keywords,
             ppt_outline,
             locale,
+            script_text,
         ],
     )
     cached = _step_cache_load(cache_path)
@@ -394,6 +412,7 @@ def step1_transcribe_and_check(
         f"Presentation topic: {topic or 'Auto-detect from speech'}\n"
         f"Expected duration: {target_minutes} min | Optional keywords: {keywords or 'None'}\n"
         f"Extracted PPT slide outline:\n{ppt_outline or 'None'}\n\n"
+        f"User-provided draft script (reference only; do not replace the actual recording):\n{script_text or 'None'}\n\n"
         f"Measured audio duration: {acoustics.get('duration_s')} s\n"
         f"Verbatim ASR transcript: {verbatim_text}\n\n"
         "Tasks:\n"
@@ -437,6 +456,8 @@ def step1_transcribe_and_check(
         check_content = "".join(part.get("text", "") for part in check_content if isinstance(part, dict))
     parsed = _extract_json_block(check_content)
     segs = _realign_segments_to_acoustics(parsed.get("segments", []), acoustics)
+    provider_words = extract_provider_word_timings(audio_annotations)
+    words = provider_words or build_word_timings(segs, acoustics)
     result = {
         "mode": "live_cloud_api",
         "model_used": f"{asr_model} + {omni_model}",
@@ -444,6 +465,12 @@ def step1_transcribe_and_check(
         "raw_transcript": verbatim_text.strip(),
         "audio_info": audio_annotations,
         "segments": segs,
+        "words": words,
+        "word_alignment_source": (
+            "provider_asr_annotations" if provider_words else "vad_weighted_alignment"
+        ),
+        "intelligibility": intelligibility_estimate(segs, acoustics.get("quality")),
+        "script_alignment": compare_script_to_transcript(script_text, verbatim_text),
     }
     _save_api_log(
         "step1_asr",
@@ -469,6 +496,7 @@ def step2_analyze_with_audio_llm(
     target_speed: str = "自然适中 (130-160 词/分)",
     ppt_outline: str = "",
     locale: str = "zh-Hans",
+    script_text: str = "",
 ) -> dict:
     """
     Step 2: Send original audio + confirmed transcript + local VAD/F0 metrics to
@@ -483,7 +511,7 @@ def step2_analyze_with_audio_llm(
             {
                 "section": "1. 开场破题（Hook & Topic）",
                 "original": "Hello everyone, today I want to talk about our smart speech project.",
-                "revised": "Good morning everyone! / Have you ever rehearsed a **presentation** / and wondered if you sounded **rushed** or unclear? / Today, we built **PresentaCoach** to fix that.",
+                "revised": "Good morning everyone! / Have you ever rehearsed a **presentation** / and wondered if you sounded **rushed** or unclear? / Today, we built **PR3COACH** to fix that.",
                 "why": "用一句听众有共鸣的反问替代平淡的 today I want to talk about，前 5 秒就能抓住注意力。",
             },
             {
@@ -590,6 +618,7 @@ def step2_analyze_with_audio_llm(
             target_speed,
             ppt_outline,
             locale,
+            script_text,
         ],
     )
     cached = _step_cache_load(cache_path)
@@ -620,6 +649,7 @@ def step2_analyze_with_audio_llm(
         f"Style goal: {style_goal or 'Natural, clear, engaging'}\n"
         f"Optional keywords: {keywords or 'None'}\n"
         f"Extracted PPT slide outline (reference slide numbers if provided):\n{ppt_outline or 'None'}\n\n"
+        f"User-provided draft script (reference only; the confirmed transcript is the actual performance):\n{script_text or 'None'}\n\n"
         f"Local measured timing/WPM/pause cues: {json.dumps(acoustics, ensure_ascii=False)}\n"
         f"Original ASR transcript: {raw_transcript}\n"
         f"User-confirmed transcript: {confirmed_transcript}\n"
