@@ -189,6 +189,7 @@ def apply_scores(report: dict, acoustics: dict, transcript: str, target_speed: s
     }
     report["scoring"] = {
         "version": RUBRIC_VERSION,
+        "source": "offline_demo_rubric" if report.get("mode") == "local_demo_no_key" else "audio_llm",
         "language": language,
         "structure": structure,
         "pace": {"wpm": actual_wpm, "low": low, "high": high},

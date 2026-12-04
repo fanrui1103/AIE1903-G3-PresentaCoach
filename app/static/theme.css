@@ -1033,6 +1033,20 @@ button.mini-btn {
   font-size: 21px;
 }
 
+.score-source {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 3px 9px;
+  border: 1px solid #d7b96d;
+  border-radius: 999px;
+  background: #fff5d9;
+  color: #7b5a14;
+  font-size: 12px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
 .score-overview-body {
   gap: clamp(24px, 4vw, 54px);
 }
