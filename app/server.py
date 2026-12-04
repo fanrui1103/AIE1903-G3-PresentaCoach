@@ -152,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
-        if path in ("/", "/index.html"):
+        if path in ("/", "/index.html", "/PR3COACH.com", "/PR3COACH.com/"):
             html_path = STATIC_DIR / "index.html"
             self._send(200, html_path.read_bytes(), "text/html; charset=utf-8")
             return
@@ -537,10 +537,11 @@ class PresentaCoachServer(ThreadingHTTPServer):
 def main() -> None:
     ensure_dirs()
     api_ready = bool(get_api_key())
-    print("=== PresentaCoach Server (AIE1903 Group 3) ===", flush=True)
+    print("=== PR3COACH Server (AIE1903 Group 3) ===", flush=True)
     print("Cloud API configured:", api_ready, flush=True)
     print("Models:", get_model_names(), flush=True)
-    print(f"Open in Chrome: http://{HOST}:{PORT}/", flush=True)
+    print(f"Open in Chrome: http://pr3coach.localhost:{PORT}/", flush=True)
+    print(f"Fallback URL: http://{HOST}:{PORT}/PR3COACH.com/", flush=True)
     print("Leave this window open. Ctrl+C to stop.", flush=True)
     with PresentaCoachServer((HOST, PORT), Handler) as server:
         server.serve_forever()

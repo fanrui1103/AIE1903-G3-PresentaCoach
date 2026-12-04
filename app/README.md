@@ -1,4 +1,4 @@
-# PresentaCoach 应用运行说明（`pre_coach/app/`）
+# PR3COACH 应用运行说明（`app/`）
 
 这里已经是可运行的本地原型。**不配置云端 Key 也能直接打开网页试用**（本地声学停顿/音高为真实计算，大模型返回为离线演示样例）；配置好阿里云百炼 Key 后，即自动切换为真实云端 `Qwen3-ASR-Flash` + `Qwen3-Omni-Flash` + `TTS`。
 
@@ -14,7 +14,13 @@ D:\Anaconda3\envs\speech_processing\python.exe server.py
 然后用 Chrome / Edge 打开：
 
 ```text
-http://127.0.0.1:8766/
+http://pr3coach.localhost:8766/
+```
+
+如果浏览器没有识别 `.localhost` 子域名，可以使用备用地址：
+
+```text
+http://127.0.0.1:8766/PR3COACH.com/
 ```
 
 点 **「载入内置英文样例」** 或用麦克风录音，即可完整体验「第 1 步声学体检与转写 → 第 2 步存疑确认 → 第 3 步报告与原声切片回放」。

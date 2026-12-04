@@ -199,6 +199,7 @@
     "语速偏快，出现 3 次长停顿": "A little fast, with 3 long pauses",
     "开头已缩短，例子更靠前": "Shorter opening; example moved earlier",
     "PresentaCoach · 声演教练": "PresentaCoach · Speaking Coach",
+    "PR3COACH · 声演教练": "PR3COACH · Speaking Coach",
     "AIE1903 Group 3 · ASR + Audio-LLM 直听分析 + TTS 标准音闭环":
       "AIE1903 Group 3 · ASR + Audio-LLM listening analysis + TTS pronunciation loop",
     "正在检查服务状态…": "Checking service status…",
@@ -280,6 +281,8 @@
       "Confirm and generate the report with model pronunciation",
     "第 3 步：PresentaCoach 实战改稿与诊断报告":
       "Step 3: Presentation coaching report",
+    "第 3 步：PR3COACH 实战改稿与诊断报告":
+      "Step 3: PR3COACH coaching report",
     "报告示范音色（可随时切换）：": "Report model voice (change at any time):",
     "一、逐段对照改稿（可直接照着念上台）":
       "1. Section-by-section revised script",
@@ -754,9 +757,9 @@
     document.documentElement.lang = locale;
     document.title =
       locale === "en"
-        ? "PresentaCoach Speaking Coach"
+        ? "PR3COACH Speaking Coach"
         : locale === "zh-Hant"
-          ? "PresentaCoach 聲演教練"
+          ? "PR3COACH 聲演教練"
           : originalTitle;
 
     if (languageSelect) {
