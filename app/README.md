@@ -28,6 +28,10 @@ http://127.0.0.1:8766/PR3COACH.com/
 
 页面右上角可以在简体中文、繁体中文和英文之间切换，选择会保存在浏览器中。
 
+当前前端包含项目首页、项目保存与恢复、目标时长滑块、0–100% 处理进度、
+录音质量检查、完整转写与存疑句原声回放、词级时间轴、讲稿覆盖率、
+四维渐变评分条、精确原声片段以及修改后单句重练。
+
 ## 前端结构
 
 - `static/index.html`：完整交互与 API 调用。
@@ -54,6 +58,7 @@ python test_api_ping.py
 
 - `config.py`：读取 `.env`、管理端口 `8766` 与模型名（默认 `qwen3-asr-flash` / `qwen3-omni-flash` / `qwen3-tts-flash`）
 - `acoustic_metrics.py`：本地声学体检（VAD 静默停顿检测、YIN 基频 F0 起伏统计、任意时间段原声切片）
+- `alignment.py`：词级时间轴、讲稿覆盖率与单句词匹配
 - `cloud_clients.py`：调用云端 ASR、Audio-LLM 和 TTS，并自动记录每次调用日志到 `cache/results/`
 - `server.py`：本地 HTTP 服务端，串联两段接口与音频回放
 - `static/index.html`：浏览器端交互页面（含录音、存疑确认、批注展示与原音/标准音对比）

@@ -9,6 +9,83 @@ import soundfile as sf
 from config import MAX_SECONDS, TARGET_SR
 
 
+def assess_audio_quality(x: np.ndarray, sr: int) -> dict:
+    """Return objective recording-quality indicators before model analysis."""
+    duration_s = float(len(x) / sr) if sr else 0.0
+    if len(x) == 0:
+        return {
+            "duration_s": 0.0,
+            "peak": 0.0,
+            "clipping_ratio": 0.0,
+            "rms_dbfs": None,
+            "noise_floor_dbfs": None,
+            "snr_db": None,
+            "silence_ratio": 1.0,
+            "score": 0.0,
+            "status": "error",
+            "issues": ["empty_audio"],
+        }
+
+    samples = np.asarray(x, dtype=np.float32)
+    peak = float(np.max(np.abs(samples)))
+    clipping_ratio = float(np.mean(np.abs(samples) >= 0.995))
+    rms = float(np.sqrt(np.mean(samples**2) + 1e-12))
+    rms_dbfs = float(20.0 * np.log10(max(rms, 1e-9)))
+
+    frame_len = max(1, int(0.025 * sr))
+    hop_len = max(1, int(0.010 * sr))
+    frame_rms = librosa.feature.rms(
+        y=samples,
+        frame_length=frame_len,
+        hop_length=hop_len,
+        center=False,
+    )[0] if len(samples) >= frame_len else np.array([rms], dtype=np.float32)
+    frame_db = 20.0 * np.log10(np.maximum(frame_rms, 1e-9))
+    noise_floor = float(np.percentile(frame_db, 15))
+    speech_level = float(np.percentile(frame_db, 90))
+    snr_db = max(0.0, speech_level - noise_floor)
+    silence_threshold = max(noise_floor + 6.0, speech_level - 30.0)
+    silence_ratio = float(np.mean(frame_db < silence_threshold))
+
+    issues: list[str] = []
+    penalty = 0
+    if duration_s < 10:
+        issues.append("too_short")
+        penalty += 25
+    if duration_s >= MAX_SECONDS - 0.2:
+        issues.append("duration_capped")
+        penalty += 10
+    if rms_dbfs < -38:
+        issues.append("low_volume")
+        penalty += 25
+    if clipping_ratio > 0.001:
+        issues.append("clipping")
+        penalty += 20
+    if snr_db < 10:
+        issues.append("noisy")
+        penalty += 20
+    if silence_ratio > 0.92:
+        issues.append("mostly_silent")
+        penalty += 40
+
+    score = max(0, min(100, 100 - penalty))
+    status = "error" if {"empty_audio", "mostly_silent"} & set(issues) else (
+        "warning" if issues else "good"
+    )
+    return {
+        "duration_s": round(duration_s, 2),
+        "peak": round(peak, 4),
+        "clipping_ratio": round(clipping_ratio, 6),
+        "rms_dbfs": round(rms_dbfs, 1),
+        "noise_floor_dbfs": round(noise_floor, 1),
+        "snr_db": round(snr_db, 1),
+        "silence_ratio": round(silence_ratio, 3),
+        "score": score,
+        "status": status,
+        "issues": issues,
+    }
+
+
 def load_mono_16k(path_or_bytes: Path | bytes) -> tuple[np.ndarray, int]:
     """Load audio into float32 mono at 16 kHz."""
     if isinstance(path_or_bytes, (str, Path)):
@@ -93,6 +170,7 @@ def analyze_acoustics(wav_path: Path) -> dict:
     """Compute objective timing, pause (VAD) and pitch (F0) metrics locally."""
     x, sr = load_mono_16k(wav_path)
     duration_s = float(len(x) / sr)
+    audio_quality = assess_audio_quality(x, sr)
     if duration_s < 0.2:
         return {
             "duration_s": round(duration_s, 2),
@@ -105,6 +183,7 @@ def analyze_acoustics(wav_path: Path) -> dict:
             "f0_std_hz": None,
             "voiced_ratio": 0.0,
             "tone_note": "Audio too short to measure.",
+            "quality": audio_quality,
         }
 
     # Frame RMS energy (25 ms frame, 10 ms hop) — same principle as Assignment 2 VAD
@@ -129,6 +208,7 @@ def analyze_acoustics(wav_path: Path) -> dict:
             "f0_std_hz": None,
             "voiced_ratio": 0.0,
             "tone_note": "No clear speech energy detected.",
+            "quality": audio_quality,
         }
 
     first_sp = int(speech_indices[0])
@@ -196,4 +276,5 @@ def analyze_acoustics(wav_path: Path) -> dict:
         "f0_std_hz": round(f0_std, 1) if f0_std is not None else None,
         "voiced_ratio": round(voiced_ratio, 3),
         "tone_note": tone_note,
+        "quality": audio_quality,
     }
