@@ -71,6 +71,10 @@ class FrontendI18nTests(unittest.TestCase):
         theme = (STATIC_DIR / "theme.css").read_text(encoding="utf-8")
         self.assertIn('id="targetMin" type="range"', html)
         self.assertIn("beginProcessing(", html)
+        self.assertLess(
+            html.index("safe = safe.replace(/\\s*\\/\\s*/g"),
+            html.index("safe = safe.replace(/\\*\\*([^*]+)\\*\\*/g"),
+        )
         self.assertIn("persistActiveProject(", html)
         for band in ("red", "yellow", "green", "blue"):
             self.assertIn(f".score-band-{band} .score-bar-fill", theme)

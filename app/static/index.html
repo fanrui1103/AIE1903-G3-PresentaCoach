@@ -1653,8 +1653,8 @@
 
     function formatSpokenMarkup(raw) {
       let safe = escHtml(raw || "");
-      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<span class="stress-word">$1</span>');
       safe = safe.replace(/\s*\/\s*/g, '<span class="pause-slash"> / </span>');
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<span class="stress-word">$1</span>');
       return safe;
     }
 
