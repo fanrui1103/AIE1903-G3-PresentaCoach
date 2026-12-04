@@ -11,6 +11,8 @@ STATIC_DIR = APP_DIR / "static"
 class FrontendI18nTests(unittest.TestCase):
     def test_language_selector_and_assets_are_linked(self):
         html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertIn("<title>PR3COACH", html)
+        self.assertIn("PR3COACH · 声演教练", html)
         self.assertIn('id="language-select"', html)
         self.assertIn('/static/i18n.js', html)
         self.assertIn('/static/theme.css', html)
@@ -34,6 +36,7 @@ class FrontendI18nTests(unittest.TestCase):
         self.assertIn('req.get("locale")', server)
         self.assertIn("locale=locale", server)
         self.assertIn('path.startswith("/static/")', server)
+        self.assertIn('"/PR3COACH.com/"', server)
 
     def test_team_upload_and_voice_controls_are_preserved(self):
         html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
