@@ -13,9 +13,11 @@ from tempfile import NamedTemporaryFile
 import requests
 
 from config import RESULTS_DIR, STEP_CACHE_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
+from scoring import RUBRIC_INSTRUCTIONS, RUBRIC_VERSION, apply_scores
 
 
 STEP_PROMPT_VERSION = "4"
+STEP2_PROMPT_VERSION = "9"
 logger = logging.getLogger(__name__)
 
 
@@ -111,6 +113,10 @@ def _clean_json_text(s: str) -> str:
     return s
 
 
+class ModelOutputError(ValueError):
+    """The model returned a response that could not be read as a report."""
+
+
 def _extract_json_block(text: str) -> dict:
     cleaned = text.strip()
     candidates_text = [cleaned]
@@ -133,7 +139,7 @@ def _extract_json_block(text: str) -> dict:
                 try:
                     obj, end_idx = decoder.raw_decode(attempt, start)
                     if isinstance(obj, dict) and any(
-                        k in obj for k in ("scores", "segments", "script_sections", "polished_script")
+                        k in obj for k in ("scores", "rubric_observations", "segments", "script_sections", "polished_script")
                     ):
                         # Check if there is a second top-level dict AFTER end_idx (e.g. split JSON blocks)
                         tail = attempt[end_idx:].strip()
@@ -152,7 +158,7 @@ def _extract_json_block(text: str) -> dict:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     err_file = RESULTS_DIR / f"{time.strftime('%Y%m%d_%H%M%S')}_json_parse_error.txt"
     err_file.write_text(text, encoding="utf-8")
-    raise ValueError(f"Model output did not contain valid JSON (raw saved to {err_file.name})")
+    raise ModelOutputError(f"Model output did not contain valid JSON (raw saved to {err_file.name})")
 
 
 def _save_api_log(tag: str, model: str, summary: dict, response_obj: dict) -> None:
@@ -455,6 +461,53 @@ def step1_transcribe_and_check(
     return result
 
 
+_FILLER_WORDS = {"ah", "eh", "er", "erm", "hm", "hmm", "mm", "uh", "uhh", "um", "umm"}
+
+
+def _has_repeated_words(text: str) -> bool:
+    words = re.findall(r"[a-z]+(?:'[a-z]+)?", text.casefold())
+    return any(
+        words[start:start + size] == words[start + size:start + 2 * size]
+        for size in (1, 2, 3)
+        for start in range(len(words) - 2 * size + 1)
+    )
+
+
+def _speech_hesitations(items: list, acoustics: dict) -> list[dict]:
+    observations = []
+    fields = ("heard", "tip", "practice")
+    duration_s = float(acoustics.get("duration_s") or 0)
+    for item in items:
+        if not isinstance(item, dict) or not all(isinstance(item.get(key), str) and item[key].strip() for key in fields):
+            continue
+        heard = item["heard"]
+        kind = item.get("kind")
+        start_s = item.get("start_s")
+        if type(start_s) not in (int, float) or not 0 <= start_s < duration_s:
+            start_s = None
+        if kind == "repeat":
+            supported = _has_repeated_words(heard) and not _has_repeated_words(item["practice"])
+        elif kind == "filler":
+            supported = sum(word in _FILLER_WORDS for word in re.findall(r"[a-z]+", heard.casefold())) >= 2
+        elif kind == "restart":
+            supported = bool(re.search(r"[A-Za-z].*(?:…|\.\.\.)\s*[A-Za-z]", heard))
+        elif kind == "pause":
+            supported = "[pause]" in heard.casefold() and start_s is not None and any(
+                abs(pause["start_s"] - start_s) <= 0.8 for pause in acoustics.get("pauses", [])
+            )
+        else:
+            supported = False
+        if not supported:
+            continue
+        observations.append({
+            **{key: item[key].strip() for key in fields},
+            "start_s": round(start_s, 1) if start_s is not None else None,
+        })
+        if len(observations) == 3:
+            break
+    return observations
+
+
 def step2_analyze_with_audio_llm(
     wav_path: Path,
     acoustics: dict,
@@ -499,15 +552,9 @@ def step2_analyze_with_audio_llm(
                 "why": "补上一句 To prove it works 过渡，并在结尾给出明确的一句话核心结论（Takeaway）。",
             },
         ]
-        return {
+        report = {
             "mode": "local_demo_no_key",
             "model_used": "offline-demo (configure .env DASHSCOPE_API_KEY for Qwen3-Omni-Flash)",
-            "scores": {
-                "clarity_score": 78,
-                "grammar_score": 82,
-                "fluency_score": 75,
-                "structure_score": 74,
-            },
             "summary": {
                 "top_two_priorities": [
                     "把开场第一句改成“痛点反问 + 核心结论”，别用平铺直叙的 today I want to talk about。",
@@ -569,6 +616,7 @@ def step2_analyze_with_audio_llm(
             "critique_content": "整体意思能听懂，但更像在念书面实验报告而不是做 Presentation：缺少开头吸引注意力的钩子、各部分之间缺少显式的口语路标（signposting），结尾也没有一句强有力的核心总结。",
             "critique_delivery": f"实测有效发声占比 {int(acoustics.get('speech_ratio', 0)*100)}%，长卡顿 {acoustics.get('long_pause_count', 0)} 处。建议在每次抛观点前停顿半秒给听众反应时间，把关键词重读出来。",
         }
+        return apply_scores(report, acoustics, confirmed_transcript, target_speed)
 
     audio_hash = _file_sha256(wav_path)
     cache_path = _step_cache_path(
@@ -577,7 +625,8 @@ def step2_analyze_with_audio_llm(
             audio_hash,
             models["audio_llm"],
             models["base_url"],
-            STEP_PROMPT_VERSION,
+            STEP2_PROMPT_VERSION,
+            RUBRIC_VERSION,
             acoustics,
             raw_transcript,
             confirmed_transcript,
@@ -607,12 +656,14 @@ def step2_analyze_with_audio_llm(
         "Listen directly to the attached presentation rehearsal audio AND use the verified transcript & local timing/pitch metrics.\n\n"
         "CRITICAL COACHING RULES (STRICTLY FOLLOW):\n"
         "1. NEVER write abstract acoustic jargon in your advice (e.g., NEVER say '匹配F0波动', 'F0标准差', '增强语调动态性', '强化画面感'). Translate pitch/pace data into plain stage coaching (e.g., '关键转折词前没停顿、语调偏平像背稿', '当前语速约 115 词/分，偏慢，3 分钟内可能讲不完结论').\n"
-        "2. NEVER rewrite sentences into literary/poetic prose (e.g., never turn 'amidst the tents' into 'nestled among the tents'). Always rewrite into natural, punchy SPOKEN Presentation English with clear signposting ('First...', 'Here's why...', 'The key takeaway is...').\n"
-        "3. BE HONEST & SPECIFIC: If the recording sounds like reading a memorized essay, lacks a hook, lacks a conclusion/takeaway, is way too short/long for the target duration, or lacks slide transitions, call it out bluntly and tell the student what to add next round.\n"
+        "2. Use natural spoken English suited to the requested style. Preserve effective storytelling, demonstrations, and other arrangements. Add explicit signposts where they help the audience follow an actual change in topic or reasoning.\n"
+        "3. BE HONEST & SPECIFIC: Point to actual places where the audience may lose the thread, miss the point, or need more explanation. Say what to change for this audience or time limit. An opening hook, slide transition, or explicit summary is useful only when it serves the speaker's purpose.\n"
         "4. For `word` in pronunciation_flags and `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the UI can highlight it.\n"
-        "5. For each delivery flag, use one complete sentence or clause for `phrase`. Copy the same text into `suggested_break`, adding only `/` for pauses and `**` around words to stress. Put any rewritten wording in `script_sections`, using the same pause and stress marks. Break a complete speech into 3 to 5 logical presentation stages in `script_sections`.\n"
+        "5. For each delivery flag, use one complete sentence or clause for `phrase`. Copy the same text into `suggested_break`, adding only `/` for pauses and `**` around words to stress. Put rewrites in `script_sections` with the same pause and stress marks. Use section titles and boundaries that fit the actual speech.\n"
         "6. STRICT JSON VALIDITY: Never put unescaped ASCII double quotes (\") inside any JSON string value (always escape as \\\" or use single quotes ').\n\n"
         "7. Review pronunciation, delivery, structure, and strengths carefully. An accurate transcript does not establish that sounds, stress, or linking were clear. For each audible pronunciation issue, quote the affected word and give one concrete tip. Prioritize the observations that would most improve the next take. For a short sample, assess only the recorded excerpt. Leave any list empty when the recording provides no clear evidence.\n\n"
+        "8. Use speech_hesitations only for clear disruptions heard in the audio. Ignore natural breathing, deliberate pauses, repetition for emphasis and unobtrusive fillers. Do not populate this list with general pacing advice. Report at most three useful cases. Copy what you heard in English even if ASR removed it. Set kind to repeat (include adjacent repeats such as 'I, I' or 'b-b-but'), filler (quote at least two audible filler sounds such as 'um, so, um'), restart (use an ellipsis between the abandoned start and the restart), or pause (put [pause] where the thought audibly stalls and use a measured pause time). Give an approximate time from the start of the recording or null if uncertain, and a short actionable tip in tip. Put only the corrected spoken phrase in practice, with the stumble removed. For example, heard 'We, we tested the seal' becomes practice 'We tested the seal.' Use an empty list if uncertain. Keep these corrections separate from structure scores and measured pace.\n\n"
+        f"{RUBRIC_INSTRUCTIONS}\n"
         f"Topic: {topic or 'Auto-detect from speech (user left blank)'}\n"
         f"Audience: {audience or 'Professor & classmates'}\n"
         f"Target duration: {target_minutes} min | Target speaking speed: {target_speed}\n"
@@ -622,15 +673,20 @@ def step2_analyze_with_audio_llm(
         f"Local measured timing/WPM/pause cues: {json.dumps(acoustics, ensure_ascii=False)}\n"
         f"Original ASR transcript: {raw_transcript}\n"
         f"User-confirmed transcript: {confirmed_transcript}\n"
-        f"User manual corrections (strongest hints of mispronounced words): {json.dumps(user_corrections, ensure_ascii=False)}\n\n"
-        "Return ONLY ONE valid JSON object with ALL fields below. "
+        f"User transcript corrections (may reflect ASR errors): {json.dumps(user_corrections, ensure_ascii=False)}\n\n"
+        "Return ONLY ONE valid JSON object with ALL fields below. In rubric_observations, "
+        "replace every null placeholder with an object containing level, strength, note and examples "
+        "whenever there is enough evidence for that criterion. Fill in the levels independently based on the recording. "
         f"Keep explanations/critiques/why/issue/tip/note/reason in {_explanation_language(locale)}, "
-        "and keep ALL spoken English fields (`suggested_break`, `grammar_notes.revised`, "
+        "and keep ALL spoken English fields (`speech_hesitations.heard`, `speech_hesitations.practice`, `suggested_break`, `grammar_notes.revised`, "
         "`script_sections.revised`) strictly in English. Put `script_sections` LAST:\n"
         "{\n"
-        '  "scores": {"clarity_score": 0-100, "grammar_score": 0-100, "fluency_score": 0-100, "structure_score": 0-100},\n'
+        '  "rubric_observations": {\n'
+        '    "clarity": null, "grammar": null,\n'
+        '    "structure": {"focus": null, "flow": null, "development": null}\n'
+        '  },\n'
         '  "summary": {"top_two_priorities": ["可执行的具体改进1（含改法）", "可执行的具体改进2（含改法）"], "overall_note": "1-2句直白总评：像不像上台做Pre、最大短板是什么"},\n'
-        '  "critique_content": "一段话犀利点评：作为一场Presentation，开头吸引度、逻辑路标、论点支撑、PPT衔接和结尾Takeaway哪里缺了、怎么补",\n'
+        '  "critique_content": "用一段话说清听众能抓住什么重点、哪里容易跟丢或听不明白，并给出一个适合这场演讲的改法",\n'
         '  "critique_delivery": "一段话犀利点评：上台表现力——像背书面稿还是自然交流？语速/停顿是否匹配目标时长？重音落在关键词上了吗？",\n'
         '  "pronunciation_flags": [\n'
         '    {"word": "exact English word from transcript", "start_s": 1.2, "end_s": 1.8, "issue": "Chinese explanation of sound problem", "tip": "practical Chinese articulation tip"}\n'
@@ -638,8 +694,11 @@ def step2_analyze_with_audio_llm(
         '  "delivery_flags": [\n'
         '    {"phrase": "exact English phrase from transcript", "start_s": 0.0, "end_s": 3.0, "issue": "Chinese note on pacing/emphasis/signposting", "suggested_break": "ENGLISH spoken phrase using / for pauses and **WORD** for stress"}\n'
         '  ],\n'
+        '  "speech_hesitations": [\n'
+        '    {"kind": "repeat", "heard": "exact audible wording including the disruption", "start_s": null, "tip": "one concrete rehearsal tip", "practice": "short English phrase to practice"}\n'
+        '  ],\n'
         '  "structure_flags": [\n'
-        '    {"phrase": "exact English phrase from transcript", "note": "Chinese suggestion on Pre logic, audience hook, or slide transition"}\n'
+        '    {"phrase": "exact English phrase from transcript", "note": "Chinese suggestion explaining what would help listeners follow"}\n'
         '  ],\n'
         '  "strength_flags": [\n'
         '    {"phrase": "exact English phrase from transcript", "note": "Chinese praise on effective Pre technique"}\n'
@@ -650,7 +709,7 @@ def step2_analyze_with_audio_llm(
         '  "structure_feedback": ["具体Pre结构/篇幅/PPT衔接建议1", "建议2", "建议3"],\n'
         '  "script_sections": [\n'
         '    {\n'
-        '      "section": "1. 开场破题 (Hook)",\n'
+        '      "section": "与这段内容相符的短标题",\n'
         '      "original": "exact English snippet from user speech",\n'
         '      "revised": "ENGLISH spoken Pre rewrite with / for pauses and **WORD** for emphasis (never Chinese)",\n'
         '      "why": "一句大白话中文说明为什么这样改更适合上台讲"\n'
@@ -685,19 +744,34 @@ def step2_analyze_with_audio_llm(
     }
 
     t0 = time.time()
-    resp = requests.post(url, headers=headers, json=body, timeout=120)
-    if resp.status_code == 400 and "response_format" in resp.text:
-        body.pop("response_format", None)
+    for attempt in range(2):
         resp = requests.post(url, headers=headers, json=body, timeout=120)
-    elapsed_ms = int((time.time() - t0) * 1000)
-    if not resp.ok:
-        raise RuntimeError(f"Audio-LLM API error {resp.status_code}: {resp.text[:400]}")
+        if "response_format" in body and resp.status_code == 400 and "response_format" in resp.text:
+            body.pop("response_format")
+            resp = requests.post(url, headers=headers, json=body, timeout=120)
+        if not resp.ok:
+            raise RuntimeError(f"Audio-LLM API error {resp.status_code}: {resp.text[:400]}")
 
-    data = resp.json()
-    content = data["choices"][0]["message"]["content"]
-    if isinstance(content, list):
-        content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
-    parsed = _extract_json_block(content)
+        content = resp.json()["choices"][0]["message"]["content"]
+        if isinstance(content, list):
+            content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+        try:
+            parsed = _extract_json_block(content)
+        except ModelOutputError:
+            if attempt:
+                raise
+            logger.warning("Retrying Step 2 after invalid model output")
+            body["messages"][0]["content"][-1]["text"] = (
+                f"{prompt}\n"
+                "Return one complete JSON object. Keep the rubric and evidence requirements. "
+                "Use short notes, avoid double quotes within note text, and include at most two items "
+                "in each coaching list other than script_sections. Close all arrays and objects."
+            )
+        else:
+            break
+    elapsed_ms = int((time.time() - t0) * 1000)
+    if isinstance(parsed.get("speech_hesitations"), list):
+        parsed["speech_hesitations"] = _speech_hesitations(parsed["speech_hesitations"], acoustics)
     sections = parsed.get("script_sections") or []
     if sections and not parsed.get("polished_script"):
         parsed["polished_script"] = "\n\n".join(
@@ -715,6 +789,7 @@ def step2_analyze_with_audio_llm(
     parsed["mode"] = "live_cloud_api"
     parsed["model_used"] = omni_model
     parsed["elapsed_ms"] = elapsed_ms
+    apply_scores(parsed, acoustics, confirmed_transcript, target_speed)
 
     _save_api_log(
         "step2_omni",

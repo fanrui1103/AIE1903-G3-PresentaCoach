@@ -10,6 +10,7 @@ from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
+from uuid import uuid4
 
 import soundfile as sf
 
@@ -22,6 +23,7 @@ from cloud_clients import (
     transcribe_playback_clip,
 )
 from pptx_parser import parse_pptx_bytes
+from scoring import pace_target, pace_verdict
 from config import (
     HOST,
     MIDTERM_ENG_SAMPLE,
@@ -350,7 +352,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 ts = time.strftime("%Y%m%d_%H%M%S")
                 orig_name = upload.filename or "live.wav"
-                audio_id = _safe_name(f"{ts}_{orig_name}")
+                audio_id = _safe_name(f"{ts}_{uuid4().hex[:12]}_{orig_name}")
                 wav_path = RECORDINGS_DIR / audio_id
                 try:
                     # Normalize uploaded audio to 16 kHz mono WAV so all downstream tools align cleanly
@@ -420,65 +422,9 @@ class Handler(BaseHTTPRequestHandler):
                 target_speed = str(req.get("target_speed") or "自然适中 (约 130–160 词/分)")
                 target_minutes = float(req.get("target_minutes") or 5.0)
                 locale = str(req.get("locale") or "zh-Hans")
-                wpm = acoustics["actual_wpm"]
-                target_s = target_minutes * 60.0
-                if locale == "en":
-                    if wpm <= 0:
-                        pace_verdict = "No usable English words were detected, so pace cannot be evaluated."
-                    elif "偏慢" in target_speed:
-                        pace_verdict = (
-                            f"Measured {wpm} wpm (in the slower-and-clearer range)."
-                            if wpm <= 135
-                            else f"Measured {wpm} wpm (slightly faster than the slower target; slow down around key concepts)."
-                        )
-                    elif "紧凑" in target_speed:
-                        pace_verdict = (
-                            f"Measured {wpm} wpm (compact and energetic)."
-                            if wpm >= 150
-                            else f"Measured {wpm} wpm (slow for a pitch; aim for 155–175 wpm)."
-                        )
-                    elif wpm < 120:
-                        pace_verdict = f"Measured {wpm} wpm (slow overall; speed up slightly to avoid overtime)."
-                    elif wpm > 170:
-                        pace_verdict = f"Measured {wpm} wpm (fast; breathe between sentences so the audience can follow)."
-                    else:
-                        pace_verdict = f"Measured {wpm} wpm (a natural on-stage pace)."
-                    if target_s > 0 and dur_s < target_s * 0.6:
-                        pace_verdict += (
-                            f" This take is only {dur_s:.0f}s and needs more content for a "
-                            f"{target_minutes:g}-minute target."
-                        )
-                    elif target_s > 0 and dur_s > target_s * 1.15:
-                        pace_verdict += (
-                            f" This take is {dur_s:.0f}s and exceeds the "
-                            f"{target_minutes:g}-minute target, so trim it."
-                        )
-                else:
-                    if wpm <= 0:
-                        pace_verdict = "未检测到有效英文词数，无法评估语速。"
-                    elif "偏慢" in target_speed:
-                        pace_verdict = (
-                            f"实测 {wpm} 词/分（符合偏慢清晰节奏）"
-                            if wpm <= 135
-                            else f"实测 {wpm} 词/分（略快于偏慢目标，关键概念处可再放慢）"
-                        )
-                    elif "紧凑" in target_speed:
-                        pace_verdict = (
-                            f"实测 {wpm} 词/分（紧凑有冲劲）"
-                            if wpm >= 150
-                            else f"实测 {wpm} 词/分（偏慢，路演建议提速到 155–175 词/分）"
-                        )
-                    elif wpm < 120:
-                        pace_verdict = f"实测 {wpm} 词/分（整体偏慢，容易拖超时，建议略微加快）"
-                    elif wpm > 170:
-                        pace_verdict = f"实测 {wpm} 词/分（语速偏快，听众可能跟不上重点，记得句间换气）"
-                    else:
-                        pace_verdict = f"实测 {wpm} 词/分（处于上台自然舒适区间）"
-                    if target_s > 0 and dur_s < target_s * 0.6:
-                        pace_verdict += f"；本次仅 {dur_s:.0f}s，距离 {target_minutes:g} 分钟目标还差较多内容"
-                    elif target_s > 0 and dur_s > target_s * 1.15:
-                        pace_verdict += f"；本次已达 {dur_s:.0f}s，超过 {target_minutes:g} 分钟目标上限，需删减"
-                acoustics["pace_verdict"] = pace_verdict
+                acoustics["pace_verdict"] = pace_verdict(
+                    acoustics["actual_wpm"], target_speed, dur_s, target_minutes, locale,
+                )
 
                 ppt_outline = str(req.get("ppt_outline") or "")
                 report = step2_analyze_with_audio_llm(
@@ -539,7 +485,7 @@ class Handler(BaseHTTPRequestHandler):
                 report["confirmed_transcript"] = str(req.get("confirmed_transcript") or "")
 
                 history_entry = {
-                    "id": f"{time.strftime('%Y%m%d_%H%M%S')}_{audio_id}",
+                    "id": uuid4().hex,
                     "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "topic": str(req.get("topic") or "自动识别主题"),
                     "audio_id": audio_id,
@@ -551,6 +497,8 @@ class Handler(BaseHTTPRequestHandler):
                     "f0_mean_hz": acoustics.get("f0_mean_hz"),
                     "f0_std_hz": acoustics.get("f0_std_hz"),
                     "scores": report.get("scores", {}),
+                    "scoring_version": report.get("scoring", {}).get("version"),
+                    "scoring_pace_target": pace_target(target_speed),
                     "pronunciation_flag_count": len(report.get("pronunciation_flags", [])),
                     "top_priority": (report.get("summary", {}).get("top_two_priorities") or [""])[0],
                 }

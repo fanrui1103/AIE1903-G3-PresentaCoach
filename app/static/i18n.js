@@ -398,6 +398,43 @@
     "长停顿（≥1.2s）": "Long pauses (≥1.2s)",
     "F0 音高起伏": "F0 variation",
     "发音清晰度分": "Pronunciation score",
+    "查看评分依据": "View scoring evidence",
+    "本次评分": "Scores for this rehearsal",
+    "结构评分明细": "Structure breakdown",
+    "内容与结构得分取这三项的平均值。": "The structure score is the average of these three criteria.",
+    "暂未评分的项目以「—」显示。": "A dash indicates that a score is unavailable.",
+    "评分版本": "Rubric version",
+    "已复用相同练习的评估": "Reused the assessment for the same take",
+    "未设语速目标": "No pace target selected",
+    "目标语速": "Target pace",
+    "语速匹配": "Pace match",
+    "语速匹配分": "Pace match score",
+    "词/分": "wpm",
+    "主观点": "Main point",
+    "支持证据": "Supporting evidence",
+    "结尾总结": "Takeaway",
+    "重点清楚": "Clear focus",
+    "思路连贯": "Logical flow",
+    "关键内容讲透": "Depth of explanation",
+    "同一档内，表现越稳定，分数越高。结构看听众能否抓住重点、跟上思路、听明白关键内容。故事、演示、讨论等形式都适用。":
+      "Within each level, more consistent performance earns more points. Structure assesses whether the audience can identify the focus, follow the flow, and understand the key ideas. This applies to stories, demonstrations, and discussions.",
+    "卡顿与口头禅": "Hesitations and fillers",
+    "原话": "What you said",
+    "约": "Around",
+    "这样练": "Try saying",
+    "🔊 听示范说法": "🔊 Hear the practice phrase",
+    "没有听到明显打断表达的卡顿。": "No clear hesitation interrupted the delivery.",
+    "没有额外的断句建议。": "No additional phrasing suggestions.",
+    "0、1、2 档分别对应 60、80、100 分，结构取三项平均。语速在目标内得 100 分，每偏离 1 词/分扣 1 分。":
+      "Levels 0, 1, and 2 map to 60, 80, and 100. Structure averages three criteria. Pace earns 100 within the target range and loses one point per wpm outside it.",
+    "说得清楚、语法正确，各为 80 分。满分需要具体例子体现出色表现。结构看主观点、论据和结尾，三项取平均，完整练习缺一项，该项记 0 分。":
+      "Clear pronunciation and correct grammar each earn 80 points. Full marks require specific examples of strong performance. Structure averages the main point, support, and takeaway. Any of these missing from a complete rehearsal earns zero.",
+    "语速在目标内得 100 分，每偏离 1 词/分扣 1 分。":
+      "Pace earns 100 within the target range and loses one point per wpm outside it.",
+    "证据不足时以「—」显示。语速评分至少需要 15 秒且 20 词，完整结构至少需要 30 秒且 40 词。":
+      "A dash means there is not enough evidence. Pace requires at least 15 seconds and 20 words. Full structure requires at least 30 seconds and 40 words.",
+    "评分版本或语速目标不同，相关分数不计算差值。":
+      "Score changes are omitted for different rubric versions or pace targets.",
     "语法正确度分": "Grammar score",
     "流利度与表现分": "Fluency score",
     "内容与结构分": "Structure score",
@@ -422,11 +459,11 @@
     [/^采用：(.+)$/, (m) => `Use: ${m[1]}`],
     [/^本次最值得改的两件事（模型：(.+)）：$/, (m) => `Top two changes (model: ${m[1]}):`],
     [
-      /^有效发声 ([\d.]+)s（占 ([\d.]+)%），明显长卡顿（≥1\.2s）(\d+) 处$/,
+      /^有效发声 ([\d.]+)s（占 ([\d.]+)%），长停顿（≥1\.2s）(\d+) 处$/,
       (m) => `Speech ${m[1]}s (${m[2]}%), ${m[3]} long pauses (≥1.2s)`,
     ],
     [/^([\d.]+) 词\/分$/, (m) => `${m[1]} wpm`],
-    [/^检出停顿（≥0\.55s）：(.+)$/, (m) => `Detected pauses (≥0.55s): ${m[1]}`],
+    [/^检出停顿（≥0\.55s）：(.+)$/, (m) => `Detected pauses (≥0.55s): ${m[1] === "无" ? "none" : m[1]}`],
     [
       /^本次录音实测 ([\d.]+) 秒（目标 ([\d.]+) 分钟）。当前开场引入偏平淡，缺少让评委记住的一句话痛点。$/,
       (m) => `Recording length ${m[1]}s (target ${m[2]} min). The opening is flat and lacks a memorable hook.`,
@@ -668,6 +705,8 @@
     "准": "準", "复": "複", "盘": "盤", "检": "檢", "验": "驗",
     "么": "麼", "们": "們", "击": "擊", "带": "帶", "帮": "幫",
     "并": "並", "断": "斷", "点": "點", "钟": "鐘",
+    "评": "評", "暂": "暫", "细": "細", "项": "項", "内": "內",
+    "连": "連", "贯": "貫", "顿": "頓", "约": "約", "稳": "穩", "讨": "討",
   };
 
   const languageNames = {
