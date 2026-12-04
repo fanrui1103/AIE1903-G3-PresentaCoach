@@ -15,6 +15,7 @@ class StepCacheTests(unittest.TestCase):
         self.addCleanup(stack.close)
         directory = Path(stack.enter_context(TemporaryDirectory()))
         self.cache_dir = directory / "steps"
+        stack.enter_context(patch.object(cloud_clients, "RESULTS_DIR", directory / "results"))
         self.wav = directory / "test.wav"
         self.wav.write_bytes(b"test audio encoded only for the mock API")
         stack.enter_context(patch.object(cloud_clients, "STEP_CACHE_DIR", self.cache_dir))
@@ -34,8 +35,9 @@ class StepCacheTests(unittest.TestCase):
         self.post.return_value = response
 
     def analyze(self, locale="en", duration=3.5):
+        transcript = "Hello there, thanks for listening."
         return cloud_clients.step2_analyze_with_audio_llm(
-            self.wav, {"duration_s": duration}, "Hello there.", "Hello there.", [],
+            self.wav, {"duration_s": duration, "speech_s": 2}, transcript, transcript, [],
             "", "", 3.0, "", "", locale=locale,
         )
 
@@ -51,9 +53,27 @@ class StepCacheTests(unittest.TestCase):
         self.post.assert_called_once()
 
     def test_step2_reuses_only_matching_locale_audio_metrics_and_endpoint(self):
-        self.set_model_response({"scores": {"structure_score": 80}})
-        self.assertNotIn("cached", self.analyze())
-        self.assertTrue(self.analyze()["cached"])
+        self.set_model_response({
+            "rubric_observations": {"grammar": {"level": 1, "strength": "high", "note": "A clear tense error."}},
+            "speech_hesitations": [
+                {"kind": "repeat", "heard": "I, I am", "tip": "Start after a short pause.", "practice": "I am ready.", "start_s": 1.23},
+                {"kind": "filler", "heard": "Um", "start_s": 2},
+                {"kind": "repeat", "heard": "We found", "tip": "Slow down.", "practice": "We found a way.", "start_s": 2},
+                {"kind": "repeat", "heard": "We, we found", "tip": "Start after a breath.", "practice": "We, we found a way.", "start_s": 2},
+                {"kind": "repeat", "heard": "We, we", "tip": "Start after a breath.", "practice": "We found a way.", "start_s": 42},
+            ],
+        })
+        first = self.analyze()
+        self.assertNotIn("cached", first)
+        cached = self.analyze()
+        self.assertTrue(cached["cached"])
+        self.assertEqual(first["scores"], cached["scores"])
+        self.assertEqual(first["scores"]["grammar_score"], 70)
+        self.assertEqual(first["speech_hesitations"], [
+            {"heard": "I, I am", "tip": "Start after a short pause.", "practice": "I am ready.", "start_s": 1.2},
+            {"heard": "We, we", "tip": "Start after a breath.", "practice": "We found a way.", "start_s": None},
+        ])
+        self.assertEqual(first["speech_hesitations"], cached["speech_hesitations"])
         self.post.assert_called_once()
         self.assertNotIn("cached", self.analyze(locale="zh-Hant"))
         self.assertNotIn("cached", self.analyze(duration=3.6))
@@ -63,10 +83,28 @@ class StepCacheTests(unittest.TestCase):
 
     def test_unavailable_cache_does_not_discard_a_completed_report(self):
         self.cache_dir.write_text("the cache directory is unavailable", encoding="utf-8")
-        self.set_model_response({"scores": {"structure_score": 80}})
+        self.set_model_response({"rubric_observations": {"grammar": {"level": 1, "note": "A clear tense error."}}})
         with self.assertLogs(cloud_clients.logger, level="WARNING"):
             report = self.analyze()
-        self.assertEqual(report["scores"]["structure_score"], 80)
+        self.assertEqual(report["scores"]["grammar_score"], 63)
+
+    def test_step2_retries_malformed_report_once_and_caches_the_valid_result(self):
+        invalid = Mock(ok=True, status_code=200)
+        invalid.json.return_value = {"choices": [{"message": {"content": '{"rubric_observations":'}}]}
+        self.set_model_response({"rubric_observations": {"grammar": {"level": 2, "note": "Clear sentences."}}})
+        self.post.side_effect = [invalid, self.post.return_value]
+        with self.assertLogs(cloud_clients.logger, level="WARNING"):
+            report = self.analyze()
+        self.assertEqual(report["scores"]["grammar_score"], 82)
+        self.assertTrue(self.analyze()["cached"])
+        self.assertEqual(self.post.call_count, 2)
+
+    def test_step2_stops_after_two_malformed_exports(self):
+        self.post.return_value.json.return_value = {"choices": [{"message": {"content": '{"rubric_observations":'}}]}
+        with self.assertLogs(cloud_clients.logger, level="WARNING"), self.assertRaises(cloud_clients.ModelOutputError):
+            self.analyze()
+        self.assertEqual(self.post.call_count, 2)
+        self.assertFalse(self.cache_dir.exists())
 
     def test_failed_replace_preserves_previous_entry_and_removes_temp_file(self):
         path = self.cache_dir / "step2.json"

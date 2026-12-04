@@ -45,9 +45,8 @@
     }
     h2 { margin: 0 0 12px; font-size: 1.12rem; color: var(--accent); }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
     @media (max-width: 820px) {
-      .grid-2, .grid-4 { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
     }
     label { display: block; font-size: 0.88rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
     input[type="text"], input[type="number"], select, textarea {
@@ -76,11 +75,6 @@
     }
     .seg-box.uncertain { background: var(--warn-bg); border-color: var(--warn-line); }
     .cand-btn { font-size: 0.86rem; padding: 5px 10px; background: #fff; border-color: var(--warn-line); }
-    .score-pill {
-      background: #faf8f4; border: 1px solid var(--line); border-radius: 8px; padding: 12px; text-align: center;
-    }
-    .score-pill .num { font-size: 1.7rem; font-weight: 700; color: var(--accent); }
-    .score-pill .lbl { font-size: 0.85rem; color: var(--muted); }
     .word-red {
       background: var(--red-bg); color: var(--red-ink); border-bottom: 2px solid var(--red-ink);
       padding: 1px 5px; border-radius: 4px; cursor: pointer; font-weight: 600; display: inline-block; margin: 2px;
@@ -349,8 +343,18 @@
         </select>
       </div>
 
-      <!-- 第 1 层：总分 + 教练直白总结 + 双维度锐评 -->
-      <div class="grid-4" id="scoreGrid" style="margin-bottom:14px;"></div>
+      <section class="score-overview" aria-labelledby="scoreOverviewTitle">
+        <h3 id="scoreOverviewTitle">本次评分</h3>
+        <div class="score-overview-body">
+          <div id="scoreAxes" class="score-axes"></div>
+          <div id="structureBreakdown" class="structure-breakdown hidden"></div>
+        </div>
+        <p id="scoreUnavailable" class="sub hidden">暂未评分的项目以「—」显示。</p>
+      </section>
+      <details id="scoreEvidence" class="seg-box hidden">
+        <summary>查看评分依据</summary>
+        <div id="scoreEvidenceBody"></div>
+      </details>
 
       <div id="topPriorities" class="note-blue" style="margin-bottom:14px;"></div>
 
@@ -385,6 +389,7 @@
         <div>
           <h3>三、发音与节奏专项打磨</h3>
           <div id="paceCard" class="seg-box" style="background:#f9fbfd;"></div>
+          <div id="speechHesitations"></div>
           <div id="pronFlags"></div>
           <div id="deliveryFlags"></div>
           <details style="margin-top:8px;">
@@ -1051,6 +1056,10 @@
       }
       const cSc = curr.scores || {};
       const pSc = prev.scores || {};
+      const sameRubric = curr.scoring_version === prev.scoring_version;
+      const samePaceTarget = String(curr.scoring_pace_target) === String(prev.scoring_pace_target);
+      const scoreDelta = (key) => sameRubric && (key !== "fluency_score" || samePaceTarget)
+        ? fmtDelta(cSc[key], pSc[key], " 分", false) : "—";
       box.innerHTML = `
         <table>
           <tr><th>对比指标</th><th>往期记录 (${escHtml(prev.timestamp)})</th><th>本次练习 (${escHtml(curr.timestamp)})</th><th>变化幅度</th></tr>
@@ -1059,11 +1068,12 @@
           <tr><td>有效发声占比</td><td>${Math.round((prev.speech_ratio || 0) * 100)}%</td><td>${Math.round((curr.speech_ratio || 0) * 100)}%</td><td>${fmtDelta(Math.round((curr.speech_ratio || 0) * 100), Math.round((prev.speech_ratio || 0) * 100), "%", false)}</td></tr>
           <tr><td>长停顿（≥1.2s）</td><td>${prev.long_pause_count} 处</td><td>${curr.long_pause_count} 处</td><td>${fmtDelta(curr.long_pause_count, prev.long_pause_count, " 处", true)}</td></tr>
           <tr><td>F0 音高起伏</td><td>${prev.f0_std_hz ?? "—"} Hz</td><td>${curr.f0_std_hz ?? "—"} Hz</td><td>${fmtDelta(curr.f0_std_hz, prev.f0_std_hz, " Hz", false)}</td></tr>
-          <tr><td>发音清晰度分</td><td>${pSc.clarity_score ?? "—"}</td><td>${cSc.clarity_score ?? "—"}</td><td>${fmtDelta(cSc.clarity_score, pSc.clarity_score, " 分", false)}</td></tr>
-          <tr><td>语法正确度分</td><td>${pSc.grammar_score ?? "—"}</td><td>${cSc.grammar_score ?? "—"}</td><td>${fmtDelta(cSc.grammar_score, pSc.grammar_score, " 分", false)}</td></tr>
-          <tr><td>流利度与表现分</td><td>${pSc.fluency_score ?? "—"}</td><td>${cSc.fluency_score ?? "—"}</td><td>${fmtDelta(cSc.fluency_score, pSc.fluency_score, " 分", false)}</td></tr>
-          <tr><td>内容与结构分</td><td>${pSc.structure_score ?? "—"}</td><td>${cSc.structure_score ?? "—"}</td><td>${fmtDelta(cSc.structure_score, pSc.structure_score, " 分", false)}</td></tr>
+          <tr><td>发音清晰度分</td><td>${pSc.clarity_score ?? "—"}</td><td>${cSc.clarity_score ?? "—"}</td><td>${scoreDelta("clarity_score")}</td></tr>
+          <tr><td>语法正确度分</td><td>${pSc.grammar_score ?? "—"}</td><td>${cSc.grammar_score ?? "—"}</td><td>${scoreDelta("grammar_score")}</td></tr>
+          <tr><td>${curr.scoring_version ? "语速匹配分" : "流利度与表现分"}</td><td>${pSc.fluency_score ?? "—"}</td><td>${cSc.fluency_score ?? "—"}</td><td>${scoreDelta("fluency_score")}</td></tr>
+          <tr><td>内容与结构分</td><td>${pSc.structure_score ?? "—"}</td><td>${cSc.structure_score ?? "—"}</td><td>${scoreDelta("structure_score")}</td></tr>
         </table>
+        ${!sameRubric || !samePaceTarget ? "<p class='sub'>评分版本或语速目标不同，相关分数不计算差值。</p>" : ""}
       `;
     }
 
@@ -1119,14 +1129,177 @@
       }
     }
 
-    function renderStep3(r) {
-      const sc = r.scores || {};
-      document.getElementById("scoreGrid").innerHTML = `
-        <div class="score-pill"><div class="num">${sc.clarity_score ?? "—"}</div><div class="lbl">发音清晰度</div></div>
-        <div class="score-pill"><div class="num">${sc.grammar_score ?? "—"}</div><div class="lbl">语法正确度</div></div>
-        <div class="score-pill"><div class="num">${sc.fluency_score ?? "—"}</div><div class="lbl">流利度与表现</div></div>
-        <div class="score-pill"><div class="num">${sc.structure_score ?? "—"}</div><div class="lbl">内容与结构</div></div>
+    const structureLabels = {
+      focus: "重点清楚",
+      flow: "思路连贯",
+      development: "关键内容讲透",
+    };
+
+    function getStructureLabels(version) {
+      return ["1.0", "2.0"].includes(version)
+        ? { main_point: "主观点", support: "支持证据", takeaway: "结尾总结" }
+        : structureLabels;
+    }
+
+    function drawScoreRadar(canvas, scores) {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const center = 120;
+      const radius = 108;
+      const directions = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+      const point = (index, fraction) => directions[index].map(axis => center + axis * radius * fraction);
+      const accent = getComputedStyle(canvas).getPropertyValue("--accent").trim();
+      ctx.setTransform(2, 0, 0, 2, 0, 0);
+      ctx.clearRect(0, 0, 240, 240);
+      ctx.strokeStyle = "#d8e2e8";
+      for (const fraction of [0.25, 0.5, 0.75, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(...point(0, fraction));
+        for (let index = 1; index < 4; index++) ctx.lineTo(...point(index, fraction));
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      for (let index = 0; index < 4; index++) {
+        ctx.moveTo(center, center);
+        ctx.lineTo(...point(index, 1));
+      }
+      ctx.stroke();
+
+      const points = scores.map((score, index) => score == null ? null : point(index, score / 100));
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (points.every(Boolean)) {
+        ctx.moveTo(...points[0]);
+        points.slice(1).forEach(position => ctx.lineTo(...position));
+        ctx.closePath();
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = 0.18;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      } else {
+        points.forEach((position, index) => {
+          const next = points[(index + 1) % points.length];
+          if (position && next) {
+            ctx.moveTo(...position);
+            ctx.lineTo(...next);
+          }
+        });
+      }
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      for (const position of points.filter(Boolean)) {
+        ctx.beginPath();
+        ctx.arc(...position, 3.6, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+    }
+
+    function normalizeScore(score) {
+      return Number.isFinite(score) && score >= 0 && score <= 100 ? score : null;
+    }
+
+    function renderScoreOverview(report) {
+      const scores = report.scores || {};
+      const scoring = report.scoring;
+      const dimensions = [
+        ["发音清晰度", scores.clarity_score],
+        ["语法正确度", scores.grammar_score],
+        [scoring ? "语速匹配" : "流利度与表现", scores.fluency_score],
+        ["内容与结构", scores.structure_score],
+      ].map(([label, score]) => [label, normalizeScore(score)]);
+
+      const axes = document.getElementById("scoreAxes");
+      axes.innerHTML = dimensions.map(([label, score], index) => `
+        <dl class="score-axis score-axis-${index}">
+          <dt>${label}</dt>
+          <dd>${score == null ? "—" : `${score}<small>/100</small>`}</dd>
+        </dl>
+      `).join("") + '<canvas width="480" height="480" aria-hidden="true"></canvas>';
+      drawScoreRadar(axes.querySelector("canvas"), dimensions.map(([, score]) => score));
+      document.getElementById("scoreUnavailable").classList.toggle("hidden", dimensions.every(([, score]) => score != null));
+
+      const breakdown = document.getElementById("structureBreakdown");
+      breakdown.classList.toggle("hidden", !scoring?.structure);
+      breakdown.innerHTML = scoring?.structure ? `
+        <h4>结构评分明细</h4>
+        <dl>${Object.entries(getStructureLabels(scoring.version)).map(([key, label]) => {
+          const item = scoring.structure[key];
+          const points = normalizeScore(scoring.version === "1.0" ? [60, 80, 100][item?.level] : item?.points);
+          return `
+            <div class="structure-score">
+              <dt>${label}</dt>
+              <dd>${points == null ? "—" : `${points}<small>/100</small>`}</dd>
+              <dd class="structure-score-track" aria-hidden="true">
+                <span style="width:${points ?? 0}%"></span>
+              </dd>
+            </div>
+          `;
+        }).join("")}</dl>
+        <p class="sub">内容与结构得分取这三项的平均值。</p>
+      ` : "";
+    }
+
+    function renderScoreEvidence(report) {
+      const container = document.getElementById("scoreEvidence");
+      const scoring = report.scoring;
+      container.classList.toggle("hidden", !scoring);
+      if (!scoring) return;
+      const criteria = [
+        ["发音清晰度", scoring.language.clarity],
+        ["语法正确度", scoring.language.grammar],
+        ...Object.entries(getStructureLabels(scoring.version)).map(([key, label]) => [label, scoring.structure[key]]),
+      ];
+      const { wpm, low, high } = scoring.pace;
+      const target = high != null ? `${low}–${high}` : `${low}+`;
+      const pace = low == null
+        ? "<span>未设语速目标</span>"
+        : `<span>实测语速</span> ${escHtml(wpm ?? "—")} <span>词/分</span> · <span>目标语速</span> ${target} <span>词/分</span>`;
+      const legacyRubric = scoring.version === "1.0";
+      const rubricExplanations = {
+        "1.0": "0、1、2 档分别对应 60、80、100 分，结构取三项平均。语速在目标内得 100 分，每偏离 1 词/分扣 1 分。",
+        "2.0": "说得清楚、语法正确，各为 80 分。满分需要具体例子体现出色表现。结构看主观点、论据和结尾，三项取平均，完整练习缺一项，该项记 0 分。",
+      };
+      const rubricExplanation = rubricExplanations[scoring.version] ||
+        "同一档内，表现越稳定，分数越高。结构看听众能否抓住重点、跟上思路、听明白关键内容。故事、演示、讨论等形式都适用。";
+      document.getElementById("scoreEvidenceBody").innerHTML = `
+        <p class="sub"><span>评分版本</span> ${escHtml(scoring.version)}
+          ${report.cached ? " · <span>已复用相同练习的评估</span>" : ""}</p>
+        <p class="sub">${pace}</p>
+        <p class="sub">${rubricExplanation}</p>
+        ${legacyRubric ? "" : '<p class="sub">语速在目标内得 100 分，每偏离 1 词/分扣 1 分。</p>'}
+        <p class="sub">证据不足时以「—」显示。语速评分至少需要 15 秒且 20 词，完整结构至少需要 30 秒且 40 词。</p>
+        <ul>${criteria.map(([label, item]) => `
+          <li><strong>${label}</strong> ${item ? `${legacyRubric ? `${item.level}/2` : `${item.points}/100`} · ${escHtml(item.note)}` : "—"}</li>
+        `).join("")}</ul>
       `;
+    }
+
+    function renderSpeechHesitations(items) {
+      const panel = document.getElementById("speechHesitations");
+      if (!Array.isArray(items)) {
+        panel.innerHTML = "";
+        return;
+      }
+      panel.innerHTML = `
+        <h4 style="margin:12px 0 6px;">卡顿与口头禅</h4>
+        ${items.map(item => `
+          <div class="phrase-yellow">
+            <div><strong>原话</strong> · ${escHtml(item.heard)}
+              ${Number.isFinite(item.start_s) ? `<span class="sub"> · <span>约</span> ${item.start_s}s</span>` : ""}
+            </div>
+            <div>${escHtml(item.tip)}</div>
+            <div><strong>这样练</strong> · ${formatSpokenMarkup(item.practice)}</div>
+            ${reportTtsButton(item.practice, "听示范说法")}
+          </div>
+        `).join("") || '<p class="sub">没有听到明显打断表达的卡顿。</p>'}
+      `;
+    }
+
+    function renderStep3(r) {
+      renderScoreOverview(r);
+      renderScoreEvidence(r);
 
       const sum = r.summary || {};
       const pri = (sum.top_two_priorities || []).map(x => `<li>${escHtml(x)}</li>`).join("");
@@ -1169,7 +1342,8 @@
       const ac = r.acoustics || {};
       document.getElementById("paceCard").innerHTML =
         `<div><strong>实测节奏：</strong>${escHtml(ac.pace_verdict || `总时长 ${ac.duration_s}s，实测语速 ${ac.actual_wpm ?? "—"} 词/分`)}</div>` +
-        `<div class="sub" style="margin-top:4px;">有效发声 ${ac.speech_s}s（占 ${Math.round((ac.speech_ratio||0)*100)}%），明显长卡顿（≥1.2s）${ac.long_pause_count ?? 0} 处</div>`;
+        `<div class="sub" style="margin-top:4px;">有效发声 ${ac.speech_s}s（占 ${Math.round((ac.speech_ratio||0)*100)}%），长停顿（≥1.2s）${ac.long_pause_count ?? 0} 处</div>`;
+      renderSpeechHesitations(r.speech_hesitations);
 
       // Pronunciation red words
       const pronEl = document.getElementById("pronFlags");
@@ -1194,9 +1368,9 @@
           ${deliveryPlaybackButton(d)}
           ${reportTtsButton(d.suggested_break || d.phrase, "听示范断句", d.tts)}
         </div>`;
-      }).join("") || "<p class='sub'>断句与节奏良好。</p>";
+      }).join("") || "<p class='sub'>没有额外的断句建议。</p>";
 
-      const pauseText = (ac.pauses || []).map(p => `${p.start_s}s–${p.end_s}s (${p.duration_s}s)`).join("；") || "无明显卡顿";
+      const pauseText = (ac.pauses || []).map(p => `${p.start_s}s–${p.end_s}s (${p.duration_s}s)`).join("；") || "无";
       document.getElementById("acousticDetail").innerHTML =
         `<div>总时长：<strong>${ac.duration_s}s</strong> | 实测语速：<strong>${ac.actual_wpm ?? "—"} 词/分</strong>（纯说话时 ${ac.articulation_wpm ?? "—"} 词/分）</div>` +
         `<div>F0 音高均值：<strong>${ac.f0_mean_hz ?? "—"} Hz</strong> | 起伏标准差：<strong>${ac.f0_std_hz ?? "—"} Hz</strong></div>` +

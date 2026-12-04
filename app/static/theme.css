@@ -341,7 +341,6 @@ h3 {
 }
 
 .grid-2 { gap: 25px; }
-.grid-4 { gap: 12px; }
 
 label {
   margin-bottom: 7px;
@@ -505,15 +504,74 @@ audio { margin: 9px 0 5px; }
   background: #fffdf7;
 }
 
-.score-pill {
-  padding: 19px;
+.score-overview {
+  margin-bottom: 12px;
+  padding: clamp(12px, 2.5vw, 22px);
   border: 1px solid var(--line);
   border-radius: 17px;
   background: #fffefb;
 }
 
-.score-pill .num { color: var(--accent); font-size: 31px; letter-spacing: -0.05em; }
-.score-pill .lbl { font-size: 10px; }
+.score-overview h3,
+.structure-breakdown h4 { margin: 0; color: var(--accent); font-size: 1rem; }
+.score-overview-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(16px, 4vw, 40px);
+}
+.score-overview-body:has(> .structure-breakdown.hidden) { grid-template-columns: minmax(0, 1fr); }
+.score-axes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-areas: ". clarity ." "structure chart grammar" ". pace .";
+  align-items: center;
+  justify-items: center;
+  width: 100%;
+  max-width: 460px;
+  margin-inline: auto;
+}
+.score-axis { margin: 0; text-align: center; overflow-wrap: anywhere; }
+.score-axis-0 { grid-area: clarity; }
+.score-axis-1 { grid-area: grammar; }
+.score-axis-2 { grid-area: pace; }
+.score-axis-3 { grid-area: structure; }
+.score-axes canvas { grid-area: chart; display: block; width: 100%; height: auto; }
+.score-axis dt { color: var(--muted); font-size: 0.82rem; }
+.score-axis dd,
+.structure-score dd { margin: 0; font-variant-numeric: tabular-nums; }
+.score-axis dd { color: var(--accent); font-size: 1.35rem; font-weight: 750; line-height: 1.2; }
+.score-axis small,
+.structure-score small { margin-left: 2px; color: var(--muted); font-size: 0.7rem; font-weight: 500; }
+.structure-breakdown {
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--blue-bg);
+}
+.structure-breakdown dl { display: grid; gap: 11px; margin: 12px 0; }
+.structure-score {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 8px;
+  font-size: 0.86rem;
+}
+.structure-score dd { color: var(--accent); font-weight: 750; }
+.structure-score-track {
+  grid-column: 1 / -1;
+  height: 5px;
+  border-radius: 999px;
+  background: #d8e2e8;
+  overflow: hidden;
+}
+.structure-score-track span { display: block; height: 100%; border-radius: inherit; background: var(--accent-2); }
+.structure-breakdown .sub,
+.score-overview > .sub { font-size: 0.8rem; }
+
+@media (max-width: 700px) {
+  .score-overview-body { grid-template-columns: minmax(0, 1fr); }
+  .score-axis dt { font-size: 0.77rem; }
+  .score-axis dd { font-size: 1.15rem; }
+}
 
 .note-blue {
   padding: 13px 15px;
@@ -658,8 +716,7 @@ details summary { color: var(--accent); font-size: 10px; font-weight: 750; }
   .badge { max-width: calc(100% - 104px); font-size: 9px; }
   .flow-nav { overflow-x: auto; }
   .flow-nav a span { display: none; }
-  .grid-2,
-  .grid-4 { grid-template-columns: 1fr; }
+  .grid-2 { grid-template-columns: 1fr; }
   .card { padding: 19px 16px; border-radius: 18px; }
   .script-box { padding: 15px; font-size: 15px; }
 }
