@@ -488,6 +488,34 @@
     </div>
   </div>
 
+  <div id="processingOverlay" class="processing-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="processingTitle" aria-describedby="processingMessage">
+    <div class="processing-card">
+      <div class="processing-visual" aria-hidden="true">
+        <span class="processing-ring ring-a"></span>
+        <span class="processing-ring ring-b"></span>
+        <span class="processing-core"><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+      <p class="eyebrow">PR3COACH AUDIO ENGINE</p>
+      <h2 id="processingTitle">音频正在处理</h2>
+      <p id="processingMessage" class="processing-message">正在准备音频并建立处理任务。</p>
+
+      <div class="processing-progress" id="processingProgress" role="progressbar" aria-label="音频处理进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="processing-progress-meta">
+          <span id="processingStage">准备音频</span>
+          <strong id="processingPercent">0%</strong>
+        </div>
+        <div class="processing-track"><i id="processingBar"></i></div>
+      </div>
+
+      <div class="processing-stages" aria-hidden="true">
+        <span data-processing-stage="quality">录音质量</span>
+        <span data-processing-stage="transfer">传输音频</span>
+        <span data-processing-stage="analysis">音频理解</span>
+        <span data-processing-stage="result">整理结果</span>
+      </div>
+    </div>
+  </div>
+
   <script src="/static/i18n.js"></script>
   <script>
     const apiBadge = document.getElementById("apiBadge");
@@ -597,6 +625,141 @@
     });
 
     function setStatus(msg) { statusBar.textContent = msg; }
+
+    const processingOverlay = document.getElementById("processingOverlay");
+    const processingTitle = document.getElementById("processingTitle");
+    const processingMessage = document.getElementById("processingMessage");
+    const processingProgress = document.getElementById("processingProgress");
+    const processingStage = document.getElementById("processingStage");
+    const processingPercent = document.getElementById("processingPercent");
+    const processingBar = document.getElementById("processingBar");
+    const processingStageOrder = ["quality", "transfer", "analysis", "result"];
+    let processingValue = 0;
+    let processingTimer = null;
+    let processingHideTimer = null;
+    let processingStageText = {};
+    let processingStageMessages = {};
+
+    function updateProcessingStages(activeKey) {
+      const activeIndex = processingStageOrder.indexOf(activeKey);
+      document.querySelectorAll("[data-processing-stage]").forEach((item) => {
+        const index = processingStageOrder.indexOf(item.dataset.processingStage);
+        item.classList.toggle("is-active", index === activeIndex);
+        item.classList.toggle("is-complete", index < activeIndex);
+      });
+    }
+
+    function setProcessingProgress(value, options = {}) {
+      processingValue = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+      const stageKey = options.stage || (
+        processingValue < 20 ? "quality"
+          : processingValue < 48 ? "transfer"
+            : processingValue < 80 ? "analysis"
+              : "result"
+      );
+      processingBar.style.width = `${processingValue}%`;
+      processingPercent.textContent = `${processingValue}%`;
+      processingProgress.setAttribute("aria-valuenow", String(processingValue));
+      processingStage.textContent = options.label || processingStageText[stageKey] || "处理中";
+      if (options.message) processingMessage.textContent = options.message;
+      else if (processingStageMessages[stageKey]) processingMessage.textContent = processingStageMessages[stageKey];
+      updateProcessingStages(stageKey);
+    }
+
+    function startProcessingPulse(maximum = 90) {
+      clearInterval(processingTimer);
+      processingTimer = setInterval(() => {
+        if (processingValue >= maximum) return;
+        const remaining = maximum - processingValue;
+        setProcessingProgress(processingValue + Math.max(0.35, remaining * 0.026));
+      }, 420);
+    }
+
+    function beginProcessing(config) {
+      clearInterval(processingTimer);
+      clearTimeout(processingHideTimer);
+      processingStageText = config.stageText || {
+        quality: "检查录音质量",
+        transfer: "上传音频",
+        analysis: "音频理解",
+        result: "整理结果",
+      };
+      processingStageMessages = config.stageMessages || {
+        quality: "正在检查音频格式与录音质量。",
+        transfer: "正在安全地把音频发送到分析服务。",
+        analysis: "模型正在听你的原音频并整理证据。",
+        result: "正在整理转写、评分和修改建议。",
+      };
+      processingTitle.textContent = config.title || "音频正在处理";
+      processingMessage.textContent = config.message || "正在准备音频并建立处理任务。";
+      processingOverlay.classList.remove("hidden", "is-complete", "is-error");
+      processingOverlay.setAttribute("aria-busy", "true");
+      document.body.classList.add("processing-open");
+      processingValue = 0;
+      setProcessingProgress(config.initial || 2, { message: config.message });
+      startProcessingPulse(config.maximum || 90);
+    }
+
+    function completeProcessing(message = "处理完成。") {
+      clearInterval(processingTimer);
+      setProcessingProgress(100, { stage: "result", label: "处理完成", message });
+      processingOverlay.classList.add("is-complete");
+      processingOverlay.setAttribute("aria-busy", "false");
+      processingHideTimer = setTimeout(() => {
+        processingOverlay.classList.add("hidden");
+        document.body.classList.remove("processing-open");
+      }, 650);
+    }
+
+    function failProcessing(message) {
+      clearInterval(processingTimer);
+      processingOverlay.classList.add("is-error");
+      processingOverlay.setAttribute("aria-busy", "false");
+      processingStage.textContent = "处理失败";
+      processingMessage.textContent = message || "音频处理失败，请检查网络后重试。";
+      processingHideTimer = setTimeout(() => {
+        processingOverlay.classList.add("hidden");
+        document.body.classList.remove("processing-open");
+      }, 2200);
+    }
+
+    function closeProcessing() {
+      clearInterval(processingTimer);
+      clearTimeout(processingHideTimer);
+      processingOverlay.classList.add("hidden");
+      processingOverlay.setAttribute("aria-busy", "false");
+      document.body.classList.remove("processing-open");
+    }
+
+    function postFormWithProgress(url, form, onUploadProgress) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", url);
+        xhr.upload.addEventListener("progress", (event) => {
+          if (event.lengthComputable && event.total > 0) {
+            onUploadProgress?.(event.loaded / event.total);
+          }
+        });
+        xhr.addEventListener("load", () => {
+          let data = {};
+          try {
+            data = JSON.parse(xhr.responseText || "{}");
+          } catch {
+            data = { error: "服务器返回了无法解析的结果。" };
+          }
+          resolve({
+            ok: xhr.status >= 200 && xhr.status < 300,
+            status: xhr.status,
+            statusText: xhr.statusText,
+            data,
+          });
+        });
+        xhr.addEventListener("error", () => reject(new Error("网络连接失败，请检查服务是否仍在运行。")));
+        xhr.addEventListener("timeout", () => reject(new Error("音频处理超时，请重试。")));
+        xhr.timeout = 180000;
+        xhr.send(form);
+      });
+    }
 
     async function loadStatus() {
       const res = await fetch("/api/status");
@@ -715,7 +878,10 @@
       setStatus("正在解码 " + f.name + " …");
       try {
         const converted = await convertFileToWav16k(f);
-        if (selection !== audioSelectionVersion) return;
+        if (selection !== audioSelectionVersion) {
+          closeProcessing();
+          return;
+        }
         currentBlob = converted;
         audioHint.textContent = "已自动转为标准 WAV：" + currentBlob.name;
         step1Btn.disabled = false;
@@ -790,6 +956,24 @@
       step2Card.classList.add("hidden");
       step3Card.classList.add("hidden");
       setStatus("正在进行本地声学体检 + ASR 转写，请稍候...");
+      beginProcessing({
+        title: "音频正在处理",
+        message: useDemoSample ? "正在载入演示音频并准备语音转写。" : "正在检查录音格式并准备上传。",
+        initial: useDemoSample ? 20 : 4,
+        maximum: 90,
+        stageText: {
+          quality: "检查录音质量",
+          transfer: "上传录音",
+          analysis: "语音转写与声学分析",
+          result: "整理转写结果",
+        },
+        stageMessages: {
+          quality: "正在读取音频时长、静音、停顿与音量信息。",
+          transfer: "正在把练习录音发送到转写服务。",
+          analysis: "千问正在听你的录音并核对语音内容。",
+          result: "正在整理逐句转写与需要你确认的片段。",
+        },
+      });
 
       const form = new FormData();
       form.append("topic", document.getElementById("topic").value.trim());
@@ -804,15 +988,26 @@
       }
 
       try {
-        const res = await fetch("/api/step1_transcribe", { method: "POST", body: form });
-        const data = await res.json();
+        const result = await postFormWithProgress(
+          "/api/step1_transcribe",
+          form,
+          (ratio) => setProcessingProgress(4 + ratio * 38, {
+            stage: "transfer",
+            label: "正在上传录音",
+            message: "音频越大，上传阶段会稍微久一些。",
+          }),
+        );
+        const data = result.data;
         if (selection !== audioSelectionVersion) return;
-        if (!res.ok) throw new Error(data.error || res.statusText);
+        if (!result.ok) throw new Error(data.error || result.statusText);
+        setProcessingProgress(46, { stage: "analysis" });
         currentStep1 = data;
         userCorrections = [];
         renderStep2(data);
+        completeProcessing("转写完成，正在打开逐字稿核对页面。");
         setStatus("第 1 步完成，请核对黄色存疑句后继续。");
       } catch (err) {
+        failProcessing(err.message);
         if (selection === audioSelectionVersion) setStatus("第 1 步出错：" + err.message);
       } finally {
         if (selection === audioSelectionVersion) step1Btn.disabled = false;
@@ -950,6 +1145,24 @@
       const btn = document.getElementById("step2Btn");
       btn.disabled = true;
       setStatus("正在调用 Audio-LLM 直听原音频并生成诊断报告...");
+      beginProcessing({
+        title: "音频正在处理",
+        message: "正在发送已确认的讲稿与原音频，准备生成诊断报告。",
+        initial: 8,
+        maximum: 92,
+        stageText: {
+          quality: "核对录音信息",
+          transfer: "发送音频",
+          analysis: "Audio-LLM 直听分析",
+          result: "生成诊断报告",
+        },
+        stageMessages: {
+          quality: "正在核对录音质量与确认后的逐字稿。",
+          transfer: "正在把原音频与讲稿上下文发送到 Audio-LLM。",
+          analysis: "Audio-LLM 正在听语气、停顿、发音和内容表达。",
+          result: "正在整理评分、改稿、原声证据与标准示范。",
+        },
+      });
 
       generatedReportVoice = document.getElementById("ttsVoice").value;
       reportVoice = generatedReportVoice;
@@ -980,11 +1193,17 @@
           body: JSON.stringify(payload),
         });
         const report = await res.json();
-        if (currentStep1 !== analyzedAudio) return;
+        if (currentStep1 !== analyzedAudio) {
+          closeProcessing();
+          return;
+        }
         if (!res.ok) throw new Error(report.error || res.statusText);
+        setProcessingProgress(94, { stage: "result" });
         renderStep3(report);
+        completeProcessing("诊断报告已生成。");
         setStatus("诊断报告已生成！");
       } catch (err) {
+        failProcessing(err.message);
         if (currentStep1 === analyzedAudio) setStatus("生成报告出错：" + err.message);
       } finally {
         btn.disabled = false;
