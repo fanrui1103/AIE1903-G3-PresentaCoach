@@ -793,7 +793,7 @@
       }
     });
 
-    function renderStep2(data) {
+    function renderStep2(data, transcript = data.asr.raw_transcript || "") {
       const ac = data.acoustics;
       document.getElementById("acousticsPreview").innerHTML =
         `<strong>本地声学体检结果（真实计算）：</strong>总时长 ${ac.duration_s}s · 有效发声 ${ac.speech_s}s（占比 ${Math.round(ac.speech_ratio*100)}%）· ` +
@@ -831,7 +831,8 @@
         container.appendChild(div);
       });
 
-      document.getElementById("confirmedText").value = data.asr.raw_transcript || "";
+      const confirmed = document.getElementById("confirmedText");
+      confirmed.value = transcript;
       container.querySelectorAll("[data-transcript-audio]").forEach(btn =>
         btn.addEventListener("click", () => playUrl(btn.dataset.transcriptAudio))
       );
@@ -840,11 +841,22 @@
           const idx = Number(btn.getAttribute("data-idx"));
           const cand = btn.getAttribute("data-cand");
           const origSeg = segs[idx];
+          const original = origSeg.text || "";
+          const current = confirmed.value;
+          const alreadySegmented = current === segs.map(s => s.text).join(" ");
+          const start = alreadySegmented
+            ? segs.slice(0, idx).reduce((offset, s) => offset + s.text.length + 1, 0)
+            : current.indexOf(original);
+          const end = start + original.length;
+          if (!original || start < 0 || (!alreadySegmented && current.indexOf(original, end) >= 0)) {
+            setStatus("无法唯一定位存疑句，请在逐字稿中手动修改。");
+            confirmed.focus();
+            return;
+          }
           userCorrections.push({ from: origSeg.text, to: cand });
           segs[idx].text = cand;
           segs[idx].uncertain = false;
-          document.getElementById("confirmedText").value = segs.map(s => s.text).join(" ");
-          renderStep2(data);
+          renderStep2(data, current.slice(0, start) + cand + current.slice(end));
         });
       });
 

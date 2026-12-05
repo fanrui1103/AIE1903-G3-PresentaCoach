@@ -341,6 +341,7 @@
     "🎙️ 回听原声片段（参考）": "Play original clip (reference)",
     "🎙️ 听整段原录音": "Play the full original recording",
     "原声片段（参考）": "Original clip (approximate)",
+    "无法唯一定位存疑句，请在逐字稿中手动修改。": "Edit the transcript directly when the flagged sentence cannot be located uniquely.",
     "重新练这一句": "Rehearse this sentence",
     "🎤 重录这句再评": "🎤 Try this sentence again",
     "✕ 关闭": "✕ Close",

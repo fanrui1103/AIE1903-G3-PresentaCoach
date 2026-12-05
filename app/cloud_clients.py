@@ -1,6 +1,7 @@
 """Cloud API clients for Aliyun DashScope (ASR, Audio-LLM, TTS) + offline demo fallback."""
 import base64
 import hashlib
+import io
 import json
 import logging
 import re
@@ -10,13 +11,15 @@ from math import isclose, isfinite
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+import numpy as np
 import requests
+import soundfile as sf
 
 from config import MIDTERM_ENG_SAMPLE, RESULTS_DIR, STEP_CACHE_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
 from scoring import RUBRIC_INSTRUCTIONS, RUBRIC_VERSION, apply_scores
 
 
-STEP_PROMPT_VERSION = "4"
+STEP_PROMPT_VERSION = "5"
 STEP2_PROMPT_VERSION = "11"
 logger = logging.getLogger(__name__)
 
@@ -90,6 +93,77 @@ def _transcribe_audio(audio_b64: str, asr_model: str, url: str, headers: dict, t
     if isinstance(transcript, list):
         transcript = "".join(part.get("text", "") for part in transcript if isinstance(part, dict))
     return transcript or "", message.get("annotations", [])
+
+
+MAX_ASR_CHUNK_SECONDS = 60.0
+
+
+def _transcribe_audio_chunked(
+    wav_path: Path,
+    asr_model: str,
+    url: str,
+    headers: dict,
+    duration_s: float,
+    max_chunk_s: float = MAX_ASR_CHUNK_SECONDS,
+    overlap_s: float = 0.5,
+    pauses: list[dict] | None = None,
+) -> tuple[str, list]:
+    """Transcribe a recording in bounded chunks so long audio is not truncated."""
+    if 0 < duration_s < max_chunk_s:
+        return _transcribe_audio(_encode_wav_b64(wav_path), asr_model, url, headers)
+
+    transcripts: list[str] = []
+    annotations: list = []
+    with sf.SoundFile(wav_path) as audio:
+        sample_rate = audio.samplerate
+        chunk_samples = max(1, int(max_chunk_s * sample_rate))
+        if audio.frames <= chunk_samples:
+            return _transcribe_audio(_encode_wav_b64(wav_path), asr_model, url, headers)
+        overlap_samples = min(chunk_samples - 1, max(0, int(overlap_s * sample_rate)))
+        pause_search = min(3 * sample_rate, chunk_samples // 4)
+        pause_centers = [
+            round((pause["start_s"] + pause["end_s"]) * sample_rate / 2)
+            for pause in pauses or []
+        ]
+        start = 0
+        overlaps_previous = False
+        previous = ""
+        while start < audio.frames:
+            limit = min(start + chunk_samples, audio.frames)
+            end = limit
+            if limit < audio.frames:
+                end = max((sample for sample in pause_centers if limit - pause_search <= sample < limit), default=limit)
+            audio.seek(start)
+            chunk = audio.read(end - start, dtype="float32")
+            if chunk.ndim > 1:
+                chunk = np.mean(chunk, axis=1)
+            buf = io.BytesIO()
+            sf.write(buf, chunk, sample_rate, format="WAV")
+            text, ann = _transcribe_audio(base64.b64encode(buf.getvalue()).decode("ascii"), asr_model, url, headers)
+            current = text.strip()
+            unique_text = _drop_asr_overlap(previous, current) if overlaps_previous else current
+            if unique_text:
+                transcripts.append(unique_text)
+            previous = current
+            if ann:
+                annotations.append({"start_s": start / sample_rate, "end_s": end / sample_rate, "annotations": ann})
+            if end == audio.frames:
+                break
+            overlaps_previous = end == limit and overlap_samples > 0
+            start = end - overlap_samples if overlaps_previous else end
+    return " ".join(transcripts), annotations
+
+
+def _drop_asr_overlap(previous: str, following: str) -> str:
+    # A half-second overlap can repeat a short phrase. Leave uncertain or single-word matches intact.
+    previous_words = previous.split()
+    following_words = following.split()
+    tail = [re.sub(r"^\W+|\W+$", "", word.casefold()) for word in previous_words[-4:]]
+    head = [re.sub(r"^\W+|\W+$", "", word.casefold()) for word in following_words[:4]]
+    for size in range(min(len(tail), len(head)), 1, -1):
+        if all(head[:size]) and tail[-size:] == head[:size]:
+            return " ".join(following_words[size:])
+    return following
 
 
 def transcribe_playback_clip(wav_bytes: bytes) -> str:
@@ -392,7 +466,10 @@ def step1_transcribe_and_check(
     }
 
     t0 = time.time()
-    verbatim_text, audio_annotations = _transcribe_audio(audio_b64, asr_model, url, headers)
+    verbatim_text, audio_annotations = _transcribe_audio_chunked(
+        wav_path, asr_model, url, headers, float(acoustics.get("duration_s") or 0.0),
+        pauses=acoustics.get("pauses"),
+    )
 
     # Live DashScope Step 1B: use Audio-LLM to align sentences & flag 0-3 uncertain parts
     check_prompt = (
@@ -778,10 +855,16 @@ def step2_analyze_with_audio_llm(
 
     t0 = time.time()
     for attempt in range(2):
-        resp = requests.post(url, headers=headers, json=body, timeout=120)
-        if "response_format" in body and resp.status_code == 400 and "response_format" in resp.text:
-            body.pop("response_format")
+        try:
             resp = requests.post(url, headers=headers, json=body, timeout=120)
+            if "response_format" in body and resp.status_code == 400 and "response_format" in resp.text:
+                body.pop("response_format")
+                resp = requests.post(url, headers=headers, json=body, timeout=120)
+        except (requests.ConnectionError, requests.Timeout):
+            if attempt:
+                raise
+            logger.warning("Retrying Step 2 after a cloud connection failure")
+            continue
         if not resp.ok:
             raise RuntimeError(f"Audio-LLM API error {resp.status_code}: {resp.text[:400]}")
 
