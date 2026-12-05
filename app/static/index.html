@@ -154,15 +154,19 @@
   </style>
   <link rel="stylesheet" href="/static/theme.css" />
 </head>
-<body>
+<body class="is-home">
   <div class="app-shell">
     <aside class="coach-sidebar" aria-label="练习导航">
-      <a class="coach-brand" href="#step1Card" aria-label="PR3COACH">
+      <a class="coach-brand" href="#homeView" data-home-link aria-label="PR3COACH">
         <span class="brand-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span><strong>PR3COACH</strong><small data-static>声演教练</small></span>
       </a>
       <nav class="coach-nav">
-        <a class="is-active" href="#step1Card" data-step-link="1">
+        <a class="is-active" href="#homeView" data-home-link>
+          <span>00</span>
+          <div><strong data-static>项目首页</strong><small data-static>认识 PR3COACH</small></div>
+        </a>
+        <a href="#step1Card" data-step-link="1">
           <span>01</span>
           <div><strong data-static>新建练习</strong><small data-static>录音与演讲目标</small></div>
         </a>
@@ -195,7 +199,7 @@
     <div class="main-pane">
   <main>
     <header>
-      <div>
+      <div class="header-copy">
         <p class="eyebrow">AI Presentation Practice</p>
         <h1>PR3COACH · 声演教练</h1>
         <p class="sub">AIE1903 Group 3 · ASR + Audio-LLM 直听分析 + TTS 标准音闭环</p>
@@ -212,6 +216,65 @@
         <div id="apiBadge" class="badge">正在检查服务状态…</div>
       </div>
     </header>
+
+    <section id="homeView" class="home-view" aria-labelledby="homeTitle">
+      <div class="home-hero" id="pointerScene">
+        <div class="pointer-glow" aria-hidden="true"></div>
+        <div class="home-hero-copy">
+          <p class="eyebrow">YOUR PRESENTATION, HEARD DIFFERENTLY</p>
+          <h2 id="homeTitle">让每一次练习，<br><em>都有下一次改进的方向。</em></h2>
+          <p class="home-lead" data-static>上传一段试讲录音。PR3COACH 会听你的发音、停顿与表达，再结合讲稿结构给出可以马上照做的修改建议。</p>
+          <div class="home-actions">
+            <button type="button" class="primary home-primary" id="startPracticeBtn">开始我的练习 <span aria-hidden="true">→</span></button>
+            <a class="home-secondary" href="#homeFeatures" data-static>看看它能做什么</a>
+          </div>
+          <div class="home-proof" aria-label="产品能力">
+            <span data-static>真实音频分析</span>
+            <span data-static>三语界面</span>
+            <span data-static>标准音示范</span>
+          </div>
+        </div>
+
+        <div class="home-visual" aria-label="可交互的语音波形演示">
+          <div class="visual-orbit orbit-one" aria-hidden="true"></div>
+          <div class="visual-orbit orbit-two" aria-hidden="true"></div>
+          <div class="live-wave" aria-hidden="true">
+            <i style="--bar: 0.48"></i><i style="--bar: 0.82"></i><i style="--bar: 0.64"></i>
+            <i style="--bar: 1"></i><i style="--bar: 0.72"></i><i style="--bar: 0.9"></i>
+            <i style="--bar: 0.58"></i><i style="--bar: 0.76"></i><i style="--bar: 0.42"></i>
+          </div>
+          <div class="pointer-target" aria-hidden="true"><span></span></div>
+          <div class="visual-caption">
+            <strong data-static>移动鼠标，和声音互动</strong>
+            <span data-static>光标会改变声场、光晕与波形</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="homeFeatures" class="home-features">
+        <article class="home-feature">
+          <span class="feature-index">01</span>
+          <h3 data-static>先确认，再评分</h3>
+          <p data-static>把没听清的句子交还给你确认，避免 AI 猜错原意后继续分析。</p>
+        </article>
+        <article class="home-feature">
+          <span class="feature-index">02</span>
+          <h3 data-static>声音与讲稿一起看</h3>
+          <p data-static>同时检查发音、语速、停顿、语法和 Presentation 结构。</p>
+        </article>
+        <article class="home-feature">
+          <span class="feature-index">03</span>
+          <h3 data-static>下一遍知道怎么改</h3>
+          <p data-static>逐段改稿、原声回放和标准示范连成一条完整的练习闭环。</p>
+        </article>
+      </div>
+    </section>
+
+    <div id="workspaceView" class="workspace-view hidden">
+      <div class="workspace-toolbar">
+        <button type="button" class="mini-btn back-home-btn" id="backHomeBtn">← 返回首页</button>
+        <span data-static>演讲练习工作台</span>
+      </div>
 
     <nav class="flow-nav" aria-label="练习步骤">
       <a href="#step1Card" class="is-active"><b>1</b><span data-static>录音与目标</span></a>
@@ -418,6 +481,7 @@
         <div id="compareBox" class="seg-box"></div>
       </div>
     </section>
+    </div>
 
     <audio id="clipPlayer" class="hidden"></audio>
   </main>
@@ -1417,6 +1481,97 @@
       setStatus("准备就绪，可开始第 2 遍练习录音。");
       document.getElementById("step1Card").scrollIntoView({ behavior: "smooth", block: "start" });
     });
+
+    const homeView = document.getElementById("homeView");
+    const workspaceView = document.getElementById("workspaceView");
+    const pointerScene = document.getElementById("pointerScene");
+    const homeVisual = pointerScene?.querySelector(".home-visual");
+
+    function setWorkspaceVisible(visible, targetId = "") {
+      homeView?.classList.toggle("hidden", visible);
+      workspaceView?.classList.toggle("hidden", !visible);
+      document.body.classList.toggle("is-home", !visible);
+      document.querySelectorAll("[data-home-link]").forEach((link) => {
+        link.classList.toggle("is-active", !visible);
+      });
+      document.querySelectorAll(".coach-nav [data-step-link]").forEach((link) => {
+        link.classList.toggle("is-active", visible && link.dataset.stepLink === (targetId.match(/\d/)?.[0] || "1"));
+      });
+      requestAnimationFrame(() => {
+        if (visible && targetId) {
+          document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        } else if (!visible) {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+      });
+    }
+
+    document.querySelectorAll("[data-home-link]").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        setWorkspaceVisible(false);
+      });
+    });
+
+    document.getElementById("startPracticeBtn")?.addEventListener("click", () => {
+      setWorkspaceVisible(true, "step1Card");
+    });
+
+    document.getElementById("backHomeBtn")?.addEventListener("click", () => {
+      setWorkspaceVisible(false);
+    });
+
+    document.querySelectorAll(".coach-nav [data-step-link]").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        setWorkspaceVisible(true, link.getAttribute("href").slice(1));
+      });
+    });
+
+    if (pointerScene && homeVisual) {
+      let pointerFrame = 0;
+      let lastPointerEvent = null;
+
+      const updatePointerScene = () => {
+        pointerFrame = 0;
+        if (!lastPointerEvent) return;
+        const sceneRect = pointerScene.getBoundingClientRect();
+        const visualRect = homeVisual.getBoundingClientRect();
+        const x = Math.max(0, Math.min(1, (lastPointerEvent.clientX - sceneRect.left) / sceneRect.width));
+        const y = Math.max(0, Math.min(1, (lastPointerEvent.clientY - sceneRect.top) / sceneRect.height));
+        const visualX = Math.max(0, Math.min(1, (lastPointerEvent.clientX - visualRect.left) / visualRect.width));
+        const visualY = Math.max(0, Math.min(1, (lastPointerEvent.clientY - visualRect.top) / visualRect.height));
+        pointerScene.style.setProperty("--pointer-x", `${(x * 100).toFixed(2)}%`);
+        pointerScene.style.setProperty("--pointer-y", `${(y * 100).toFixed(2)}%`);
+        pointerScene.style.setProperty("--shift-x", `${((x - 0.5) * 12).toFixed(2)}px`);
+        pointerScene.style.setProperty("--shift-y", `${((y - 0.5) * 10).toFixed(2)}px`);
+        pointerScene.style.setProperty("--wave-boost", (0.9 + (1 - y) * 0.3).toFixed(3));
+        homeVisual.style.setProperty("--visual-x", `${(visualX * 100).toFixed(2)}%`);
+        homeVisual.style.setProperty("--visual-y", `${(visualY * 100).toFixed(2)}%`);
+        pointerScene.classList.add("pointer-active");
+      };
+
+      pointerScene.addEventListener("pointermove", (event) => {
+        lastPointerEvent = event;
+        if (!pointerFrame) pointerFrame = requestAnimationFrame(updatePointerScene);
+      });
+
+      pointerScene.addEventListener("pointerleave", () => {
+        lastPointerEvent = null;
+        pointerScene.classList.remove("pointer-active");
+        pointerScene.style.setProperty("--pointer-x", "50%");
+        pointerScene.style.setProperty("--pointer-y", "50%");
+        pointerScene.style.setProperty("--shift-x", "0px");
+        pointerScene.style.setProperty("--shift-y", "0px");
+        pointerScene.style.setProperty("--wave-boost", "1");
+        homeVisual.style.setProperty("--visual-x", "50%");
+        homeVisual.style.setProperty("--visual-y", "50%");
+      });
+    }
+
+    if (["step1Card", "step2Card", "step3Card"].includes(location.hash.slice(1))) {
+      setWorkspaceVisible(true, location.hash.slice(1));
+    }
   </script>
 </body>
 </html>

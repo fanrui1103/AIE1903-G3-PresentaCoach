@@ -2,6 +2,8 @@
   const english = {
     "声演教练": "Speaking coach",
     "工作台": "Workspace",
+    "项目首页": "Home",
+    "认识 PR3COACH": "Meet PR3COACH",
     "新建练习": "New practice",
     "示例报告": "Sample report",
     "练习记录": "Practice history",
@@ -9,6 +11,28 @@
     "前端与交互": "Frontend & interaction",
     "练习工作台": "Practice workspace",
     "开始练习": "Start practice",
+    "让每一次练习，": "Make every rehearsal ",
+    "都有下一次改进的方向。": "a clear path to a stronger next take.",
+    "上传一段试讲录音。PR3COACH 会听你的发音、停顿与表达，再结合讲稿结构给出可以马上照做的修改建议。":
+      "Upload a rehearsal recording. PR3COACH listens to your pronunciation, pauses, and delivery, then gives practical feedback grounded in your speech structure.",
+    "开始我的练习": "Start my practice",
+    "看看它能做什么": "See what it can do",
+    "真实音频分析": "Real audio analysis",
+    "三语界面": "Three languages",
+    "标准音示范": "Model pronunciation",
+    "移动鼠标，和声音互动": "Move your cursor through the sound",
+    "光标会改变声场、光晕与波形": "The cursor reshapes the glow and waveform",
+    "先确认，再评分": "Confirm first, score second",
+    "把没听清的句子交还给你确认，避免 AI 猜错原意后继续分析。":
+      "You confirm anything the system could not hear clearly, so the analysis does not run on a guessed meaning.",
+    "声音与讲稿一起看": "Review sound and script together",
+    "同时检查发音、语速、停顿、语法和 Presentation 结构。":
+      "Check pronunciation, pace, pauses, grammar, and presentation structure in one pass.",
+    "下一遍知道怎么改": "Know what to change next",
+    "逐段改稿、原声回放和标准示范连成一条完整的练习闭环。":
+      "Section-by-section rewrites, original clips, and model audio form one complete practice loop.",
+    "← 返回首页": "← Back home",
+    "演讲练习工作台": "Presentation practice workspace",
     "下一次 Pre，先从听清自己开始": "Before your next talk, start by hearing yourself",
     "把“练过了”": "Make “I practiced”",
     "变成“这次真的讲清楚了”。": "mean “I can explain it clearly.”",
