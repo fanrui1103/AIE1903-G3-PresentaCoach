@@ -1,26 +1,26 @@
 """Ablation & Cross-Provider API Benchmark for PresentaCoach (Issue #5 + Lecture 6 Slide 48/51).
 
 Compares on every clip in `samples/` and `samples/ablation/`:
-1) ASR step: `qwen3-asr-flash` (dedicated ASR) vs `qwen3-omni-flash` (general Omni transcription)
+1) ASR step (like-for-like dedicated recognizers):
+   - `qwen3-asr-flash` vs `qwen3-omni-flash` transcription
+   - Cross-provider dedicated ASR `glm-asr-2512` (NOT the chat model `glm-4-voice`)
 2) Coaching step:
    - Text-Only Baseline (`qwen-plus`, transcript only — mimics standard ASR -> Text-LLM -> TTS)
    - Raw Audio-LLM (`qwen3-omni-flash` without local VAD/F0/WPM metrics)
    - Full PresentaCoach (`qwen3-omni-flash` + local VAD/F0/WPM + VAD timestamp alignment + anti-accent-bias)
-   - Cross-provider OpenRouter Audio-LLMs (when `OPENROUTER_API_KEY` has credits & non-HK/CN IP):
-       * `google/gemini-3.8-flash`
-       * `openai/gpt-audio-mini`
-       * `mistralai/voxtral-small-24b-2507`
-   - Cross-provider Zhipu Audio-LLM (when `ZHIPU_API_KEY` is configured):
-       * `glm-4-voice` (also directly reproduces Lecture 6 Slide 23 AHa-Bench semantic/instruction failure!)
+   - Cross-provider OpenRouter Audio-LLMs (when `OPENROUTER_API_KEY` has credits & non-HK/CN IP)
+   - Task-mismatch control: `glm-4-voice` (speech-to-speech chat, not analysis)
 3) TTS step: `qwen3-tts-flash` synthesis latency & output cache behavior
 
 Outputs JSON to `app/cache/results/ablation_report.json`.
 """
 import base64
+import io
 import json
 import os
 import sys
 import time
+import wave
 from pathlib import Path
 
 import requests
@@ -213,8 +213,67 @@ def _run_openrouter_audio_coach(
         return {"ok": False, "model": model_id, "elapsed_ms": int((time.time() - t0) * 1000), "error": str(exc)[:240]}
 
 
+def _slice_wav_bytes(wav_path: Path, max_s: float | None = 28.0) -> tuple[bytes, float]:
+    """Return WAV bytes truncated to max_s (None = full file) plus actual duration."""
+    with wave.open(str(wav_path), "rb") as reader:
+        sr = reader.getframerate()
+        n = reader.getnframes() if max_s is None else min(reader.getnframes(), int(sr * max_s))
+        frames = reader.readframes(n)
+        nch, sw = reader.getnchannels(), reader.getsampwidth()
+        dur = n / float(sr)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as writer:
+        writer.setnchannels(nch)
+        writer.setsampwidth(sw)
+        writer.setframerate(sr)
+        writer.writeframes(frames)
+    return buf.getvalue(), dur
+
+
+def _run_zhipu_asr(wav_path: Path, zhipu_key: str, model: str = "glm-asr-2512", max_s: float | None = 28.0) -> dict:
+    """Fair dedicated-ASR counterpart: GLM-ASR-2512 via /audio/transcriptions."""
+    wav_bytes, dur = _slice_wav_bytes(wav_path, max_s)
+    t0 = time.time()
+    try:
+        r = requests.post(
+            "https://open.bigmodel.cn/api/paas/v4/audio/transcriptions",
+            headers={"Authorization": f"Bearer {zhipu_key}"},
+            files={"file": ("clip.wav", wav_bytes, "audio/wav")},
+            data={"model": model, "stream": "false"},
+            timeout=90,
+        )
+        ms = int((time.time() - t0) * 1000)
+        text = ""
+        if r.ok:
+            js = r.json()
+            text = js.get("text") or ""
+            if not text:
+                choices = js.get("choices") or []
+                if choices:
+                    text = str(choices[0].get("message", {}).get("content") or "")
+        else:
+            text = r.text[:240]
+        return {
+            "ok": r.ok,
+            "status": r.status_code,
+            "model": model,
+            "sent_duration_s": round(dur, 2),
+            "elapsed_ms": ms,
+            "word_count": len(text.split()) if r.ok else 0,
+            "text": text[:400],
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "model": model,
+            "sent_duration_s": round(dur, 2),
+            "elapsed_ms": int((time.time() - t0) * 1000),
+            "error": str(exc)[:240],
+        }
+
+
 def _run_zhipu_glm4_voice(wav_path: Path, zhipu_key: str) -> dict:
-    """Benchmark Zhipu GLM-4-Voice as a cross-provider Audio-LLM baseline."""
+    """Task-mismatch control: GLM-4-Voice is speech-to-speech chat, not an analysis Audio-LLM."""
     b64 = base64.b64encode(wav_path.read_bytes()).decode("ascii")
     headers = {"Authorization": f"Bearer {zhipu_key}", "Content-Type": "application/json"}
     body = {
@@ -326,11 +385,22 @@ def run_benchmark(include_openrouter: bool = True, include_zhipu: bool = True) -
                 status_str = f"scores={or_res.get('scores')} pron={or_res.get('pronunciation_words')} ({or_res.get('elapsed_ms')}ms)" if or_res.get("ok") else f"FAILED {or_res.get('status', '')}: {or_res.get('error', '')[:90]}"
                 print(f"  OpenRouter [{mid}]: {status_str}", flush=True)
 
-        zhipu_res = None
+        zhipu_asr_slice = zhipu_asr_full = zhipu_chat = None
         if zhipu_key:
-            zhipu_res = _run_zhipu_glm4_voice(wav_path, zhipu_key)
+            zhipu_asr_slice = _run_zhipu_asr(wav_path, zhipu_key, "glm-asr-2512", 28.0)
             print(
-                f"  Zhipu [glm-4-voice]: json_ok={zhipu_res.get('json_compliant')} ({zhipu_res.get('elapsed_ms')}ms) reply={str(zhipu_res.get('raw_reply_preview', ''))[:80]}",
+                f"  Zhipu ASR [glm-asr-2512 28s]: ok={zhipu_asr_slice.get('ok')} ({zhipu_asr_slice.get('elapsed_ms')}ms) {str(zhipu_asr_slice.get('text', ''))[:70]}",
+                flush=True,
+            )
+            if ac["duration_s"] > 30:
+                zhipu_asr_full = _run_zhipu_asr(wav_path, zhipu_key, "glm-asr-2512", None)
+                print(
+                    f"  Zhipu ASR [glm-asr-2512 FULL {ac['duration_s']:.1f}s]: status={zhipu_asr_full.get('status')} {str(zhipu_asr_full.get('text', ''))[:80]}",
+                    flush=True,
+                )
+            zhipu_chat = _run_zhipu_glm4_voice(wav_path, zhipu_key)
+            print(
+                f"  Zhipu chat-control [glm-4-voice]: json_ok={zhipu_chat.get('json_compliant')} ({zhipu_chat.get('elapsed_ms')}ms)",
                 flush=True,
             )
 
@@ -352,6 +422,8 @@ def run_benchmark(include_openrouter: bool = True, include_zhipu: bool = True) -
             "asr_comparison": {
                 "qwen3_asr_flash": {"ms": asr_ded.get("elapsed_ms"), "words": asr_ded.get("word_count"), "ok": asr_ded.get("ok")},
                 "qwen3_omni_flash_asr": {"ms": asr_omni.get("elapsed_ms"), "words": asr_omni.get("word_count"), "ok": asr_omni.get("ok")},
+                "zhipu_glm_asr_2512_28s": zhipu_asr_slice,
+                "zhipu_glm_asr_2512_full": zhipu_asr_full,
             },
             "step1_aligned_end_s": seg_end,
             "coaching_ablation": {
@@ -367,7 +439,7 @@ def run_benchmark(include_openrouter: bool = True, include_zhipu: bool = True) -
                     "critique_delivery": full_coach.get("critique_delivery"),
                 },
                 "openrouter_models": or_results,
-                "zhipu_glm4_voice": zhipu_res,
+                "zhipu_glm4_voice_task_mismatch_control": zhipu_chat,
             },
             "tts_probe": {"ms": tts_ms, "ok": tts_res.get("ok"), "cached": tts_res.get("cached", False)},
         }
