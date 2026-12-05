@@ -813,6 +813,12 @@
             html += `<button type="button" class="cand-btn" data-idx="${idx}" data-cand="${cand.replace(/"/g, '&quot;')}">采用：${cand}</button>`;
           });
           html += `</div>`;
+          const sliceUrl = `/slice-audio?file=${encodeURIComponent(data.audio_id)}&start=${Math.max(0, Number(seg.start_s) || 0)}&end=${Number(seg.end_s) || (Number(seg.start_s) + 2)}`;
+          html += `<div style="margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="mini-btn" onclick="document.getElementById('segAudio_${idx}').play()">🎙️ 你的原句</button>
+            <span class="sub" style="margin:0;">可暂停 / 拖动重播</span>
+          </div>`;
+          html += `<audio id="segAudio_${idx}" controls src="${sliceUrl}" style="width:100%; margin-top:6px;"></audio>`;
         }
         div.innerHTML = html;
         container.appendChild(div);
