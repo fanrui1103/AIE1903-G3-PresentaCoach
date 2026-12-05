@@ -1,6 +1,7 @@
 """Cloud API clients for Aliyun DashScope (ASR, Audio-LLM, TTS) + offline demo fallback."""
 import base64
 import hashlib
+import io
 import json
 import logging
 import re
@@ -10,14 +11,16 @@ from math import isclose, isfinite
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+import numpy as np
 import requests
+import soundfile as sf
 
-from config import RESULTS_DIR, STEP_CACHE_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
+from config import MIDTERM_ENG_SAMPLE, RESULTS_DIR, STEP_CACHE_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
 from scoring import RUBRIC_INSTRUCTIONS, RUBRIC_VERSION, apply_scores
 
 
-STEP_PROMPT_VERSION = "4"
-STEP2_PROMPT_VERSION = "10"
+STEP_PROMPT_VERSION = "5"
+STEP2_PROMPT_VERSION = "11"
 logger = logging.getLogger(__name__)
 
 
@@ -90,6 +93,77 @@ def _transcribe_audio(audio_b64: str, asr_model: str, url: str, headers: dict, t
     if isinstance(transcript, list):
         transcript = "".join(part.get("text", "") for part in transcript if isinstance(part, dict))
     return transcript or "", message.get("annotations", [])
+
+
+MAX_ASR_CHUNK_SECONDS = 60.0
+
+
+def _transcribe_audio_chunked(
+    wav_path: Path,
+    asr_model: str,
+    url: str,
+    headers: dict,
+    duration_s: float,
+    max_chunk_s: float = MAX_ASR_CHUNK_SECONDS,
+    overlap_s: float = 0.5,
+    pauses: list[dict] | None = None,
+) -> tuple[str, list]:
+    """Transcribe a recording in bounded chunks so long audio is not truncated."""
+    if 0 < duration_s < max_chunk_s:
+        return _transcribe_audio(_encode_wav_b64(wav_path), asr_model, url, headers)
+
+    transcripts: list[str] = []
+    annotations: list = []
+    with sf.SoundFile(wav_path) as audio:
+        sample_rate = audio.samplerate
+        chunk_samples = max(1, int(max_chunk_s * sample_rate))
+        if audio.frames <= chunk_samples:
+            return _transcribe_audio(_encode_wav_b64(wav_path), asr_model, url, headers)
+        overlap_samples = min(chunk_samples - 1, max(0, int(overlap_s * sample_rate)))
+        pause_search = min(3 * sample_rate, chunk_samples // 4)
+        pause_centers = [
+            round((pause["start_s"] + pause["end_s"]) * sample_rate / 2)
+            for pause in pauses or []
+        ]
+        start = 0
+        overlaps_previous = False
+        previous = ""
+        while start < audio.frames:
+            limit = min(start + chunk_samples, audio.frames)
+            end = limit
+            if limit < audio.frames:
+                end = max((sample for sample in pause_centers if limit - pause_search <= sample < limit), default=limit)
+            audio.seek(start)
+            chunk = audio.read(end - start, dtype="float32")
+            if chunk.ndim > 1:
+                chunk = np.mean(chunk, axis=1)
+            buf = io.BytesIO()
+            sf.write(buf, chunk, sample_rate, format="WAV")
+            text, ann = _transcribe_audio(base64.b64encode(buf.getvalue()).decode("ascii"), asr_model, url, headers)
+            current = text.strip()
+            unique_text = _drop_asr_overlap(previous, current) if overlaps_previous else current
+            if unique_text:
+                transcripts.append(unique_text)
+            previous = current
+            if ann:
+                annotations.append({"start_s": start / sample_rate, "end_s": end / sample_rate, "annotations": ann})
+            if end == audio.frames:
+                break
+            overlaps_previous = end == limit and overlap_samples > 0
+            start = end - overlap_samples if overlaps_previous else end
+    return " ".join(transcripts), annotations
+
+
+def _drop_asr_overlap(previous: str, following: str) -> str:
+    # A half-second overlap can repeat a short phrase. Leave uncertain or single-word matches intact.
+    previous_words = previous.split()
+    following_words = following.split()
+    tail = [re.sub(r"^\W+|\W+$", "", word.casefold()) for word in previous_words[-4:]]
+    head = [re.sub(r"^\W+|\W+$", "", word.casefold()) for word in following_words[:4]]
+    for size in range(min(len(tail), len(head)), 1, -1):
+        if all(head[:size]) and tail[-size:] == head[:size]:
+            return " ".join(following_words[size:])
+    return following
 
 
 def transcribe_playback_clip(wav_bytes: bytes) -> str:
@@ -392,7 +466,10 @@ def step1_transcribe_and_check(
     }
 
     t0 = time.time()
-    verbatim_text, audio_annotations = _transcribe_audio(audio_b64, asr_model, url, headers)
+    verbatim_text, audio_annotations = _transcribe_audio_chunked(
+        wav_path, asr_model, url, headers, float(acoustics.get("duration_s") or 0.0),
+        pauses=acoustics.get("pauses"),
+    )
 
     # Live DashScope Step 1B: use Audio-LLM to align sentences & flag 0-3 uncertain parts
     check_prompt = (
@@ -645,6 +722,8 @@ def step2_analyze_with_audio_llm(
             "critique_content": "整体意思能听懂，但更像在念书面实验报告而不是做 Presentation：缺少开头吸引注意力的钩子、各部分之间缺少显式的口语路标（signposting），结尾也没有一句强有力的核心总结。",
             "critique_delivery": f"实测有效发声占比 {int(acoustics.get('speech_ratio', 0)*100)}%，长卡顿 {acoustics.get('long_pause_count', 0)} 处。建议在每次抛观点前停顿半秒给听众反应时间，把关键词重读出来。",
         }
+        if wav_path.resolve() != MIDTERM_ENG_SAMPLE.resolve():
+            report.pop("rubric_observations", None)
         return apply_scores(report, acoustics, confirmed_transcript, target_speed)
 
     audio_hash = _file_sha256(wav_path)
@@ -690,9 +769,10 @@ def step2_analyze_with_audio_llm(
         "4. For `word` in pronunciation_flags and `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the UI can highlight it.\n"
         "5. For each delivery flag, use one complete sentence or clause for `phrase`. Copy the same text into `suggested_break`, adding only `/` for pauses and `**` around words to stress. Put rewrites in `script_sections` with the same pause and stress marks. Use section titles and boundaries that fit the actual speech.\n"
         "6. STRICT JSON VALIDITY: Never put unescaped ASCII double quotes (\") inside any JSON string value (always escape as \\\" or use single quotes ').\n\n"
-        "7. Review pronunciation, delivery, structure, and strengths carefully. An accurate transcript does not establish that sounds, stress, or linking were clear. For each audible pronunciation issue, quote the affected word and give one concrete tip. Prioritize the observations that would most improve the next take. For a short sample, assess only the recorded excerpt. Leave any list empty when the recording provides no clear evidence.\n"
+        "7. Review pronunciation, delivery, structure, and effective moments separately. A correct transcript does not confirm clear pronunciation, stress, or linking. For each category, return up to four distinct observations that are supported by the audio or confirmed transcript. Quote the relevant words, give one practical adjustment for each problem, and explain what worked for each strength. Assess only the recorded excerpt. Use empty lists when there is no evidence.\n"
         "8. Use speech_hesitations only for clear disruptions heard in the audio. Ignore natural breathing, deliberate pauses, repetition for emphasis and unobtrusive fillers. Do not populate this list with general pacing advice. Report at most three useful cases. Copy what you heard in English even if ASR removed it. Set kind to repeat (include adjacent repeats such as 'I, I' or 'b-b-but'), filler (quote at least two audible filler sounds such as 'um, so, um'), restart (use an ellipsis between the abandoned start and the restart), or pause (put [pause] where the thought audibly stalls and use a measured pause time). Give an approximate time from the start of the recording or null if uncertain, and a short actionable tip in tip. Put only the corrected spoken phrase in practice, with the stumble removed. For example, heard 'We, we tested the seal' becomes practice 'We tested the seal.' Use an empty list if uncertain. Keep these corrections separate from structure scores and measured pace.\n"
         "9. ANTI-ACCENT-BIAS (Srivastava et al., EMNLP 2026): Do NOT penalize non-native English accents or compare against a 'native speaker' baseline. Evaluate clarity strictly on intelligibility, word stress, pacing, and effective pauses.\n\n"
+        "Use clipping, background level and spectral measurements only as recording context. They do not establish intelligibility, pronunciation, or presentation quality.\n"
         f"{RUBRIC_INSTRUCTIONS}\n"
         f"Topic: {topic or 'Auto-detect from speech (user left blank)'}\n"
         f"Audience: {audience or 'Professor & classmates'}\n"
@@ -775,10 +855,16 @@ def step2_analyze_with_audio_llm(
 
     t0 = time.time()
     for attempt in range(2):
-        resp = requests.post(url, headers=headers, json=body, timeout=120)
-        if "response_format" in body and resp.status_code == 400 and "response_format" in resp.text:
-            body.pop("response_format")
+        try:
             resp = requests.post(url, headers=headers, json=body, timeout=120)
+            if "response_format" in body and resp.status_code == 400 and "response_format" in resp.text:
+                body.pop("response_format")
+                resp = requests.post(url, headers=headers, json=body, timeout=120)
+        except (requests.ConnectionError, requests.Timeout):
+            if attempt:
+                raise
+            logger.warning("Retrying Step 2 after a cloud connection failure")
+            continue
         if not resp.ok:
             raise RuntimeError(f"Audio-LLM API error {resp.status_code}: {resp.text[:400]}")
 

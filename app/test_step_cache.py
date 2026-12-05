@@ -106,6 +106,14 @@ class StepCacheTests(unittest.TestCase):
         self.assertEqual(self.post.call_count, 2)
         self.assertFalse(self.cache_dir.exists())
 
+    def test_step2_recovers_from_one_cloud_connection_failure(self):
+        self.set_model_response({"rubric_observations": {"grammar": {"level": 2, "note": "Clear sentences."}}})
+        self.post.side_effect = [cloud_clients.requests.ConnectionError("disconnected"), self.post.return_value]
+        with self.assertLogs(cloud_clients.logger, level="WARNING"):
+            report = self.analyze()
+        self.assertEqual(report["scores"]["grammar_score"], 82)
+        self.assertEqual(self.post.call_count, 2)
+
     def test_failed_replace_preserves_previous_entry_and_removes_temp_file(self):
         path = self.cache_dir / "step2.json"
         cloud_clients._step_cache_store(path, {"scores": {"structure_score": 80}})
