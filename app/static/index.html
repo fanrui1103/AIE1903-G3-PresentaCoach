@@ -1222,8 +1222,12 @@
 
       const breakdown = document.getElementById("structureBreakdown");
       breakdown.classList.toggle("hidden", !scoring?.structure);
+      const structureCount = scoring?.structure ? Object.keys(scoring.structure).length : 0;
+      const structureSource = scoring?.source === "offline_demo_rubric"
+        ? '<span class="score-source">离线演示估算</span>'
+        : "";
       breakdown.innerHTML = scoring?.structure ? `
-        <h4>结构评分明细</h4>
+        <h4>结构评分明细 ${structureSource}</h4>
         <dl>${Object.entries(getStructureLabels(scoring.version)).map(([key, label]) => {
           const item = scoring.structure[key];
           const points = normalizeScore(scoring.version === "1.0" ? [60, 80, 100][item?.level] : item?.points);
@@ -1237,7 +1241,9 @@
             </div>
           `;
         }).join("")}</dl>
-        <p class="sub">内容与结构得分取这三项的平均值。</p>
+        <p class="sub">${structureCount === 3
+          ? "内容与结构得分取这三项的平均值。"
+          : "录音时长或有效内容不足，未生成的结构分数不会用推测值代替。"}</p>
       ` : "";
     }
 
@@ -1265,6 +1271,7 @@
         "同一档内，表现越稳定，分数越高。结构看听众能否抓住重点、跟上思路、听明白关键内容。故事、演示、讨论等形式都适用。";
       document.getElementById("scoreEvidenceBody").innerHTML = `
         <p class="sub"><span>评分版本</span> ${escHtml(scoring.version)}
+          ${scoring.source === "offline_demo_rubric" ? " · <span>评分来源</span> 离线演示样例" : ""}
           ${report.cached ? " · <span>已复用相同练习的评估</span>" : ""}</p>
         <p class="sub">${pace}</p>
         <p class="sub">${rubricExplanation}</p>

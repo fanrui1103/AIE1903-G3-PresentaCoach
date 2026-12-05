@@ -17,7 +17,7 @@ from scoring import RUBRIC_INSTRUCTIONS, RUBRIC_VERSION, apply_scores
 
 
 STEP_PROMPT_VERSION = "4"
-STEP2_PROMPT_VERSION = "9"
+STEP2_PROMPT_VERSION = "10"
 logger = logging.getLogger(__name__)
 
 
@@ -561,6 +561,35 @@ def step2_analyze_with_audio_llm(
         report = {
             "mode": "local_demo_no_key",
             "model_used": "offline-demo (configure .env DASHSCOPE_API_KEY for Qwen3-Omni-Flash)",
+            "rubric_observations": {
+                "clarity": {
+                    "level": 2,
+                    "strength": "mid",
+                    "note": "离线演示样例整体可以听懂；真实发音清晰度需要连接 Audio-LLM 后判断。",
+                },
+                "grammar": {
+                    "level": 2,
+                    "strength": "mid",
+                    "note": "演示转写以完整简单句为主，可理解性稳定。",
+                },
+                "structure": {
+                    "focus": {
+                        "level": 2,
+                        "strength": "mid",
+                        "note": "开场说明了项目主题，听众能够判断这段展示要解决什么问题。",
+                    },
+                    "flow": {
+                        "level": 1,
+                        "strength": "high",
+                        "note": "从系统搭建进入结果对比时缺少口语过渡，听众需要自行补上两部分的关系。",
+                    },
+                    "development": {
+                        "level": 1,
+                        "strength": "high",
+                        "note": "提到了系统与对比方法，但对具体验证过程和关键结果说明不足。",
+                    },
+                },
+            },
             "summary": {
                 "top_two_priorities": [
                     "把开场第一句改成“痛点反问 + 核心结论”，别用平铺直叙的 today I want to talk about。",

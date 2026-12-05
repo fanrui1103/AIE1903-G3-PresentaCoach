@@ -1,5 +1,8 @@
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
+from cloud_clients import step2_analyze_with_audio_llm
 from scoring import apply_scores, pace_verdict
 
 
@@ -73,3 +76,35 @@ class ScoringTests(unittest.TestCase):
         apply_scores(report, {"duration_s": 25, "speech_s": 24}, text, "natural")
         self.assertEqual(report["scores"]["grammar_score"], 82)
         self.assertIsNone(report["scores"]["structure_score"])
+
+    def test_offline_demo_has_scored_structure_breakdown(self):
+        transcript = (
+            "Hello everyone, today I want to talk about our speech coaching project. "
+            "First we build a local server and use a large model to check the audio. "
+            "Then we compare different results and show why our design works. "
+            "The system gives feedback on pace, pronunciation, grammar and structure."
+        )
+        acoustics = {
+            "duration_s": 140.0,
+            "speech_s": 100.0,
+            "speech_ratio": 0.71,
+            "long_pause_count": 1,
+        }
+        with patch("cloud_clients.get_api_key", return_value=""):
+            report = step2_analyze_with_audio_llm(
+                wav_path=Path("demo.wav"),
+                acoustics=acoustics,
+                raw_transcript=transcript,
+                confirmed_transcript=transcript,
+                user_corrections=[],
+                topic="Speech coaching",
+                audience="Classmates",
+                target_minutes=3,
+                style_goal="Natural",
+                keywords="",
+                target_speed="自然适中",
+            )
+        self.assertEqual(report["scoring"]["source"], "offline_demo_rubric")
+        self.assertEqual(set(report["scoring"]["structure"]), {"focus", "flow", "development"})
+        self.assertTrue(all(isinstance(item["points"], int) for item in report["scoring"]["structure"].values()))
+        self.assertIsNotNone(report["scores"]["structure_score"])
