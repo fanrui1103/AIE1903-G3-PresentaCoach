@@ -10,6 +10,8 @@ Compares on every clip in `samples/` and `samples/ablation/`:
        * `google/gemini-3.8-flash`
        * `openai/gpt-audio-mini`
        * `mistralai/voxtral-small-24b-2507`
+   - Cross-provider Zhipu Audio-LLM (when `ZHIPU_API_KEY` is configured):
+       * `glm-4-voice` (also directly reproduces Lecture 6 Slide 23 AHa-Bench semantic/instruction failure!)
 3) TTS step: `qwen3-tts-flash` synthesis latency & output cache behavior
 
 Outputs JSON to `app/cache/results/ablation_report.json`.
@@ -211,12 +213,64 @@ def _run_openrouter_audio_coach(
         return {"ok": False, "model": model_id, "elapsed_ms": int((time.time() - t0) * 1000), "error": str(exc)[:240]}
 
 
-def run_benchmark(include_openrouter: bool = True) -> dict:
+def _run_zhipu_glm4_voice(wav_path: Path, zhipu_key: str) -> dict:
+    """Benchmark Zhipu GLM-4-Voice as a cross-provider Audio-LLM baseline."""
+    b64 = base64.b64encode(wav_path.read_bytes()).decode("ascii")
+    headers = {"Authorization": f"Bearer {zhipu_key}", "Content-Type": "application/json"}
+    body = {
+        "model": "glm-4-voice",
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "你是一个严格的英文演讲教练。用户发来一段试讲录音，绝对不要顺着录音的话题聊天或续写，"
+                    "只能用中文输出JSON格式点评语速、停顿、发音问题：{\"clarity_score\": 0-100, \"critique_delivery\": \"...\"}"
+                ),
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "input_audio", "input_audio": {"data": b64, "format": "wav"}},
+                    {"type": "text", "text": "请点评这段英文试讲的演讲表现，不要聊天。"},
+                ],
+            },
+        ],
+        "stream": False,
+    }
+    t0 = time.time()
+    try:
+        r = requests.post("https://open.bigmodel.cn/api/paas/v4/chat/completions", headers=headers, json=body, timeout=60)
+        ms = int((time.time() - t0) * 1000)
+        if not r.ok:
+            return {"ok": False, "model": "glm-4-voice", "status": r.status_code, "elapsed_ms": ms, "error": r.text[:240]}
+        raw_content = str(r.json()["choices"][0]["message"].get("content") or "")
+        json_ok = False
+        parsed_scores = None
+        try:
+            parsed = _extract_json_block(raw_content)
+            json_ok = True
+            parsed_scores = parsed.get("clarity_score") or parsed.get("scores")
+        except Exception:
+            pass
+        return {
+            "ok": True,
+            "model": "glm-4-voice",
+            "elapsed_ms": ms,
+            "json_compliant": json_ok,
+            "parsed_scores": parsed_scores,
+            "raw_reply_preview": raw_content[:260],
+        }
+    except Exception as exc:
+        return {"ok": False, "model": "glm-4-voice", "elapsed_ms": int((time.time() - t0) * 1000), "error": str(exc)[:240]}
+
+
+def run_benchmark(include_openrouter: bool = True, include_zhipu: bool = True) -> dict:
     load_env_file()
     api_key = get_api_key()
     if not api_key:
         raise RuntimeError("DASHSCOPE_API_KEY is required in .env to run live ablation benchmark.")
     or_key = os.environ.get("OPENROUTER_API_KEY", "").strip() if include_openrouter else ""
+    zhipu_key = os.environ.get("ZHIPU_API_KEY", "").strip() if include_zhipu else ""
     models = get_model_names()
 
     clips = []
@@ -232,6 +286,7 @@ def run_benchmark(include_openrouter: bool = True) -> dict:
         "models": models,
         "openrouter_enabled": bool(or_key),
         "openrouter_candidates": OPENROUTER_CANDIDATES if or_key else [],
+        "zhipu_enabled": bool(zhipu_key),
         "clips": [],
     }
 
@@ -271,6 +326,14 @@ def run_benchmark(include_openrouter: bool = True) -> dict:
                 status_str = f"scores={or_res.get('scores')} pron={or_res.get('pronunciation_words')} ({or_res.get('elapsed_ms')}ms)" if or_res.get("ok") else f"FAILED {or_res.get('status', '')}: {or_res.get('error', '')[:90]}"
                 print(f"  OpenRouter [{mid}]: {status_str}", flush=True)
 
+        zhipu_res = None
+        if zhipu_key:
+            zhipu_res = _run_zhipu_glm4_voice(wav_path, zhipu_key)
+            print(
+                f"  Zhipu [glm-4-voice]: json_ok={zhipu_res.get('json_compliant')} ({zhipu_res.get('elapsed_ms')}ms) reply={str(zhipu_res.get('raw_reply_preview', ''))[:80]}",
+                flush=True,
+            )
+
         t_tts0 = time.time()
         tts_res = synthesize_tts_clip("First, / let us look at the **key** takeaway.", prefix="bench")
         tts_ms = int((time.time() - t_tts0) * 1000)
@@ -304,6 +367,7 @@ def run_benchmark(include_openrouter: bool = True) -> dict:
                     "critique_delivery": full_coach.get("critique_delivery"),
                 },
                 "openrouter_models": or_results,
+                "zhipu_glm4_voice": zhipu_res,
             },
             "tts_probe": {"ms": tts_ms, "ok": tts_res.get("ok"), "cached": tts_res.get("cached", False)},
         }

@@ -9,7 +9,7 @@
 | 任务模块 | 我们选用的模型 | 课件提到的常见替代品 | 我们为什么选它（基于延迟、准确率、成本与落地条件） |
 |---|---|---|---|
 | **1. 语音识别（ASR）** | `qwen3-asr-flash`（阿里云百炼） | `qwen3-omni-flash` 顺便转写；海外 `gpt-transcribe` / `chirp_3` / `nova-3` / `scribe_v3` | ① **课程实测准确率与速度极高**：Assignment 5 在 200 条英语测试集上实测 **WER = 1.240%，RTF = 0.156（比实时快 6.4 倍，失败 0 条）**；<br>② **比直接用 Omni 转写更快**：在 140.75s 试讲音频上实测，`qwen3-asr-flash` 耗时 **4.09s**，比 `qwen3-omni-flash` 直接转写（**4.74s**）更快更稳，且返回 `audio_info` 语种/情绪元数据。 |
-| **2. 多模态听觉教练（Audio-LLM）** | `qwen3-omni-flash` + 本地 VAD/F0/WPM | 纯文本 LLM（`qwen-plus` 基线）；海外 `gpt-audio-1.5` / `gemini-3.8-flash` / `voxtral-small-2507` | ① **可直听原声 + 控制幻觉**：能直接听出停顿、语调与连读吞音，同时与同平台 Key 复用；<br>② **与海外模型对比**：`gpt-audio-1.5` / `gemini-3.8-flash` 需海外账单/跨境代理且不便走校内 RMB 发票报销（Lecture 6 第 59 页每人 200 元报销需合规发票）；国内节点百炼可直连、开具国内正规发票；<br>③ **注意已发现的局限**：同平台探测 `qwen-omni-turbo` / `qwen-audio-turbo` 在 OpenAI 兼容接口均返回 404 不支持；且纯 Audio-LLM 容易产生时间戳与语速幻觉，因此**必须与本地 RMS VAD/F0 联合使用**。 |
+| **2. 多模态听觉教练（Audio-LLM）** | `qwen3-omni-flash` + 本地 VAD/F0/WPM | 纯文本 LLM（`qwen-plus` 基线）；国产对话语音模型 `glm-4-voice`（智谱）；海外 `gpt-audio-1.5` / `gemini-3.8-flash` / `voxtral-small-2507` | ① **可直听原声 + 稳定输出结构化诊断**：能直接听出停顿、语调与吞音，并稳定返回严格 JSON 与分段改写；<br>② **跨厂商实测淘汰 `glm-4-voice`**：实测 6 条样本上 `glm-4-voice` **JSON 遵循率 0/6**，且复现了 Lecture 6 第 23 页 *AHa-Bench*（NeurIPS 2025）指出的指令遵循/语义幻觉缺陷（无论快慢 6 条均套模板说“语速有点快”、甚至把 *Procrastination* 幻听成 *Progressive*）；<br>③ **成本与合规**：`gpt-audio-1.5` / `gemini-3.8-flash` 需海外账单且受地区/信用限制；国内百炼可直连并开具校内报销合规发票；<br>④ **本地混合纠偏**：纯 Audio-LLM 容易产生时间戳与语速幻觉，因此**必须与本地 RMS VAD/F0 联合使用**。 |
 | **3. 语音合成（TTS）** | `qwen3-tts-flash` + 浏览器离线兜底 | 海外 `ElevenLabs`（`eleven_multilingual_v2`）/ `Azure Speech`（`en-US-JennyNeural`） | ① **单次延迟低 + 本地 MD5 缓存**：实测未命中缓存耗时 **1.21s**，命中缓存 **0ms**；<br>② **同平台单 Key 即可运行**，且支持女声（Cherry）与男声/清晰声线切换，不用让用户或助教额外配置第二套海外账号；断网时自动退回浏览器内置英文朗读。 |
 
 > 说明：如果在后续对比中拿到 `gemini-3.8-flash` 或 `gpt-audio-1.5` 的测试 Key，也可在 `app/eval_ablation.py` 中接入同题盲测；谁对英语演讲重音/停顿诊断更准就换谁。
@@ -54,10 +54,27 @@
 
 ---
 
+### 实验 3：跨厂商 Audio-LLM 对照（智谱 `glm-4-voice` vs `qwen3-omni-flash`，复现 Lecture 6 第 23 页 *AHa-Bench*）
+
+使用完全相同的 6 条录音、并添加 `system` 角色禁止聊天/续写、要求输出 JSON 评估时，跨厂商实测对比如下：
+
+| 测试样本（真实语速） | 智谱 `glm-4-voice` 实测表现 | JSON 遵循 | `qwen3-omni-flash` + 本地 VAD/WPM |
+|---|---|---|---|
+| `01_too_fast.wav`（135.4 WPM） | 4.0–5.6s，未输出 JSON；套模板回复“你的语速有点快…” | ✗ | ✓（精准定位重音全在技术词、生成 4 色批注） |
+| `02_pauses_fillers.wav`（**95.7 WPM，卡壳极慢**） | 4.4s，未输出 JSON；**仍误判为“你的语速有点快”** | ✗ | ✓（锚定 95.7 WPM 与卡壳停顿，流利 65 / 结构 60） |
+| `03_mispronounced.wav`（**91.4 WPM，全集最慢**） | 6.4s，未输出 JSON；**再次模板误判为“你的语速有点快”** | ✗ | ✓（锚定 91.4 WPM 远低于目标、给出结构改写） |
+| `04_chinglish_flat.wav`（114.6 WPM） | 1.9s，未输出 JSON；只回一句空话 **“好的，我给你一个JSON格式的反馈。请稍等。”** | ✗ | ✓（指出逐字朗读感、重音缺失，生成逐句批注） |
+| `rehearsal_demo_procrastination.wav`（110.0 WPM，讲 *Procrastination*） | 6.1s，未输出 JSON；误判“语速有点快”且**幻听出“Progressive 中的 ive 音”** | ✗ | ✓（锚定 140.75s / 110 WPM，定位 80s/94s 长停顿） |
+| `librispeech_eng_6930-75918-0000.wav`（3.5s 原生英语） | 3.2s，未输出 JSON；依然盲套模板“语速有点快、amidst 发音需加强” | ✗ | ✓（识别 3.5s 为片段，指出缺乏 Pre 语境） |
+
+> **关键发现（直接呼应 Lecture 6 第 23 页 *AHa-Bench*, NeurIPS 2025）**：面向对话生成的端到端语音模型（如 `glm-4-voice`）在分析/评教任务上存在严重的**语义指令失灵与模板幻觉**——6 条样本 JSON 遵循率 **0/6（0%）**，无论 91 WPM 还是 135 WPM 全部无脑输出“语速有点快”，甚至在无 `system` 强约束下直接把 3.5s 英文片段当成聊天/小说续写。这证明 PresentaCoach 选用 **`qwen3-omni-flash`（分析型多模态理解）+ `qwen3-asr-flash` + 本地 RMS VAD** 的混合架构在技术选型上是不可替代的。
+
+---
+
 ## 三、如何复现本实验
 
 ```powershell
-# 在 app/ 目录下运行（需 .env 中已配置 DASHSCOPE_API_KEY）
+# 在 app/ 目录下运行（需 .env 中已配置 DASHSCOPE_API_KEY；可选 ZHIPU_API_KEY 复现 GLM-4-Voice 对照）
 D:\Anaconda3\envs\speech_processing\python.exe eval_ablation.py
 ```
 
