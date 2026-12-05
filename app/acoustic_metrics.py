@@ -95,12 +95,10 @@ def _refine_speech_mask(
     *,
     min_speech_s: float = 0.10,
     min_gap_s: float = 0.10,
-    pad_s: float = 0.05,
 ) -> np.ndarray:
     """Refine an energy-based VAD mask with the boundary rules taught in class.
 
-    Merge short silent gaps, reject isolated detections, and pad speech
-    boundaries slightly so a single click or a short pause does not split a word.
+    Merge short gaps between speech runs, then reject isolated detections.
     """
     mask = np.asarray(active_mask, dtype=bool).copy()
     n = len(mask)
@@ -108,41 +106,50 @@ def _refine_speech_mask(
         return mask
     min_speech = max(1, int(round(min_speech_s / hop_s)))
     min_gap = max(1, int(round(min_gap_s / hop_s)))
-    pad = max(0, int(round(pad_s / hop_s)))
-
-    i = 0
-    while i < n:
-        value = bool(mask[i])
-        j = i + 1
-        while j < n and bool(mask[j]) == value:
-            j += 1
-        length = j - i
-        if not value and length < min_gap:
-            mask[i:j] = True
-        elif value and length < min_speech:
-            mask[i:j] = False
-        i = j
-
-    out = mask.copy()
-    i = 0
-    while i < n:
-        if mask[i]:
-            j = i + 1
-            while j < n and mask[j]:
-                j += 1
-            lo = max(0, i - pad)
-            hi = min(n, j + pad)
-            out[lo:hi] = True
-            i = j
-        else:
-            i += 1
-    return out
+    gap_edges = np.flatnonzero(np.diff(np.r_[False, ~mask, False]))
+    for start, end in zip(gap_edges[::2], gap_edges[1::2]):
+        if start > 0 and end < n and end - start < min_gap:
+            mask[start:end] = True
+    speech_edges = np.flatnonzero(np.diff(np.r_[False, mask, False]))
+    for start, end in zip(speech_edges[::2], speech_edges[1::2]):
+        if end - start < min_speech:
+            mask[start:end] = False
+    return mask
 
 
-def analyze_acoustics(wav_path: Path) -> dict:
+def _describe_speech_spectrum(x: np.ndarray, sr: int, hop_len: int, active_mask: np.ndarray) -> dict | None:
+    # Sample one in four VAD frames and share one transform across all features.
+    n_fft = 512
+    hop = hop_len * 4
+    selected = active_mask[::4]
+    if not np.any(selected):
+        return None
+    try:
+        magnitude = np.abs(librosa.stft(x, n_fft=n_fft, hop_length=hop))[:, selected]
+        centroid = librosa.feature.spectral_centroid(S=magnitude, sr=sr)
+        bandwidth = librosa.feature.spectral_bandwidth(S=magnitude, sr=sr, centroid=centroid)
+        rolloff = librosa.feature.spectral_rolloff(S=magnitude, sr=sr)
+        flatness = librosa.feature.spectral_flatness(S=magnitude)
+        zcr = librosa.feature.zero_crossing_rate(y=x, frame_length=n_fft, hop_length=hop)[:, selected]
+        mel = librosa.feature.melspectrogram(S=magnitude**2, sr=sr, n_fft=n_fft, n_mels=40)
+        mfcc = librosa.feature.mfcc(S=librosa.power_to_db(mel), n_mfcc=13)
+    except (ValueError, FloatingPointError):
+        return None
+    return {
+        "centroid_hz": round(float(centroid.mean()), 1),
+        "bandwidth_hz": round(float(bandwidth.mean()), 1),
+        "rolloff_hz": round(float(rolloff.mean()), 1),
+        "flatness": round(float(flatness.mean()), 4),
+        "zcr": round(float(zcr.mean()), 4),
+        "mfcc_mean": [round(float(value), 2) for value in mfcc.mean(axis=1)],
+    }
+
+
+def analyze_acoustics(wav_path: Path | bytes) -> dict:
     """Compute objective timing, pause (VAD) and pitch (F0) metrics locally."""
     x, sr = load_mono_16k(wav_path)
     duration_s = float(len(x) / sr)
+    clipped_ratio = float(np.mean(np.abs(x) >= 0.999)) if len(x) else 0.0
     if duration_s < 0.2:
         return {
             "duration_s": round(duration_s, 2),
@@ -155,7 +162,7 @@ def analyze_acoustics(wav_path: Path) -> dict:
             "f0_std_hz": None,
             "voiced_ratio": 0.0,
             "tone_note": "Audio too short to measure.",
-            "clipped_ratio": 0.0,
+            "clipped_ratio": round(clipped_ratio, 5),
             "snr_db": None,
             "quality_note": "",
             "spectral": None,
@@ -169,12 +176,10 @@ def analyze_acoustics(wav_path: Path) -> dict:
     # Robust reference level: a high percentile of frame energy. A single loud
     # transient (door slam, click, cough) no longer sets the silence floor and
     # makes quiet speech fall below the threshold.
-    reference = float(np.percentile(rms, 95.0)) if len(rms) else 1.0
-    if reference <= 1e-8:
-        reference = float(np.max(rms)) if len(rms) else 1.0
-    rms_db = librosa.amplitude_to_db(rms + 1e-9, ref=reference)
+    audible = rms[rms > 1e-6]
+    reference = float(np.percentile(audible, 95)) if len(audible) else 0.0
     hop_s = hop_len / sr
-    active_mask = _refine_speech_mask(rms_db > -30.0, hop_s)
+    active_mask = _refine_speech_mask(rms > max(1e-6, reference * 10 ** (-30 / 20)), hop_s)
 
     # Find contiguous silent segments >= 0.55 s inside speech bounds
     speech_indices = np.where(active_mask)[0]
@@ -190,7 +195,7 @@ def analyze_acoustics(wav_path: Path) -> dict:
             "f0_std_hz": None,
             "voiced_ratio": 0.0,
             "tone_note": "No clear speech energy detected.",
-            "clipped_ratio": 0.0,
+            "clipped_ratio": round(clipped_ratio, 5),
             "snr_db": None,
             "quality_note": "",
             "spectral": None,
@@ -219,16 +224,18 @@ def analyze_acoustics(wav_path: Path) -> dict:
                     }
                 )
 
-    speech_s = float(np.sum(active_mask) * hop_len / sr)
+    speech_s = min(duration_s, float(np.sum(active_mask) * hop_len / sr))
     pause_s = max(0.0, duration_s - speech_s)
     speech_ratio = speech_s / duration_s if duration_s > 0 else 0.0
 
     # Recording quality: clipping fraction and a speech-vs-silence power ratio.
-    clipped_ratio = float(np.mean(np.abs(x) >= 0.999))
     if np.any(active_mask) and np.any(~active_mask):
         speech_rms = float(np.sqrt(np.mean(rms[active_mask] ** 2)))
-        noise_rms = float(np.sqrt(np.mean(rms[~active_mask] ** 2)))
-        snr_db = round(float(20.0 * np.log10((speech_rms + 1e-9) / (noise_rms + 1e-9))), 1)
+        quiet_rms = rms[~active_mask]
+        # Isolated peaks need not represent the background noise.
+        quiet_ceiling = np.percentile(quiet_rms, 95)
+        noise_rms = float(np.sqrt(np.mean(np.minimum(quiet_rms, quiet_ceiling) ** 2)))
+        snr_db = round(float(20.0 * np.log10(speech_rms / max(noise_rms, 1 / 32768))), 1)
     else:
         snr_db = None
 
@@ -243,7 +250,7 @@ def analyze_acoustics(wav_path: Path) -> dict:
 
     # F0 pitch contour (YIN, inspired by Assignment 3 Q2)
     try:
-        f0 = librosa.yin(x, fmin=65, fmax=400, sr=sr, frame_length=1024, hop_length=hop_len)
+        f0 = librosa.yin(x, fmin=65, fmax=400, sr=sr, frame_length=2048, hop_length=hop_len)
         # Filter unvoiced / out-of-range frames by energy + plausible pitch bounds
         min_len = min(len(f0), len(active_mask))
         valid_f0 = f0[:min_len][active_mask[:min_len]]
@@ -268,39 +275,7 @@ def analyze_acoustics(wav_path: Path) -> dict:
 
     # Spectral descriptors (MFCC + timbre) over speech frames. These are
     # descriptive evidence for the Audio-LLM prompt, not a quality verdict.
-    try:
-        centroid = librosa.feature.spectral_centroid(y=x, sr=sr, n_fft=frame_len, hop_length=hop_len)
-        bandwidth = librosa.feature.spectral_bandwidth(y=x, sr=sr, n_fft=frame_len, hop_length=hop_len)
-        rolloff = librosa.feature.spectral_rolloff(y=x, sr=sr, n_fft=frame_len, hop_length=hop_len)
-        flatness = librosa.feature.spectral_flatness(y=x, n_fft=frame_len, hop_length=hop_len)
-        zcr = librosa.feature.zero_crossing_rate(y=x, frame_length=frame_len, hop_length=hop_len)
-        mfcc = librosa.feature.mfcc(y=x, sr=sr, n_mfcc=13, n_fft=frame_len, hop_length=hop_len)
-
-        def _speech_mean(feat):
-            length = min(feat.shape[1], len(active_mask))
-            cols = feat[:, :length][:, active_mask[:length]]
-            return float(np.mean(cols)) if cols.size else None
-
-        centroid_hz = _speech_mean(centroid)
-        bandwidth_hz = _speech_mean(bandwidth)
-        rolloff_hz = _speech_mean(rolloff)
-        flatness_v = _speech_mean(flatness)
-        zcr_v = _speech_mean(zcr)
-        mfcc_len = min(mfcc.shape[1], len(active_mask))
-        mfcc_mean = [
-            round(float(v), 2)
-            for v in np.mean(mfcc[:, :mfcc_len][:, active_mask[:mfcc_len]], axis=1)
-        ]
-        spectral = {
-            "centroid_hz": round(centroid_hz, 1) if centroid_hz is not None else None,
-            "bandwidth_hz": round(bandwidth_hz, 1) if bandwidth_hz is not None else None,
-            "rolloff_hz": round(rolloff_hz, 1) if rolloff_hz is not None else None,
-            "flatness": round(flatness_v, 4) if flatness_v is not None else None,
-            "zcr": round(zcr_v, 4) if zcr_v is not None else None,
-            "mfcc_mean": mfcc_mean,
-        }
-    except Exception:
-        spectral = None
+    spectral = _describe_speech_spectrum(x, sr, hop_len, active_mask)
 
     if spectral and spectral.get("centroid_hz") is not None:
         spectral_note = (
@@ -316,8 +291,8 @@ def analyze_acoustics(wav_path: Path) -> dict:
         "speech_s": round(speech_s, 2),
         "pause_s": round(pause_s, 2),
         "speech_ratio": round(speech_ratio, 3),
-        "speech_start_s": round(first_sp * hop_len / sr, 2),
-        "speech_end_s": round(last_sp * hop_len / sr, 2),
+        "speech_start_s": round(max(0.0, first_sp * hop_s - 0.05), 2),
+        "speech_end_s": round(min(duration_s, last_sp * hop_s + 0.05), 2),
         "pauses": pauses,
         "long_pause_count": len(long_pauses),
         "f0_mean_hz": round(f0_mean, 1) if f0_mean is not None else None,

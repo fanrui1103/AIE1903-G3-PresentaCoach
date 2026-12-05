@@ -152,10 +152,10 @@
     .drop-zone.drag-over { border-color: var(--accent); background: #eef5ff; }
     .drop-hint { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
     .retry-overlay {
-      position: fixed; inset: 0; background: rgba(20, 24, 28, 0.45);
-      display: flex; align-items: center; justify-content: center; z-index: 60; padding: 16px;
+      padding: 0; border: 0; border-radius: 12px;
+      width: min(560px, calc(100% - 32px)); max-height: 90vh;
     }
-    .retry-overlay.hidden { display: none; }
+    .retry-overlay::backdrop { background: rgba(20, 24, 28, 0.45); }
     .retry-panel {
       background: var(--card); border: 1px solid var(--line); border-radius: 12px;
       max-width: 560px; width: 100%; max-height: 90vh; overflow: auto; padding: 18px 20px;
@@ -429,10 +429,10 @@
       </div>
 
       <!-- 单句重录再评 -->
-      <div id="retryOverlay" class="retry-overlay hidden">
+      <dialog id="retryOverlay" class="retry-overlay" aria-labelledby="retryTitle">
         <div class="retry-panel">
           <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin-bottom:10px;">
-            <h3 style="margin:0;">重新练这一句</h3>
+            <h3 id="retryTitle" style="margin:0;">重新练这一句</h3>
             <button type="button" class="mini-btn" id="retryCloseBtn" style="margin:0;">✕ 关闭</button>
           </div>
           <div class="phrase-yellow" style="margin-bottom:10px;">
@@ -441,19 +441,20 @@
               <button type="button" class="mini-btn" id="retryDemoBtn" data-report-tts="" data-tts-url="">🔊 听示范</button>
             </div>
           </div>
-          <label>上传你重新录的这一句（拖拽或点击选择，支持 WAV / MP3 / M4A / OGG）</label>
+          <label for="retryFileInput">上传你重新录的这一句（WAV / MP3 / M4A / OGG）</label>
           <div id="retryDropZone" class="drop-zone">
             <input id="retryFileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,audio/*" />
             <div class="drop-hint">拖拽音频文件到此处，或点击选择</div>
           </div>
           <p class="sub" id="retryHint">尚未选择音频。</p>
+          <p class="sub">提交后将这段录音发送给阿里云 DashScope 转写，并比较用词。</p>
           <div style="margin-top:8px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
             <button type="button" class="primary" id="retrySubmitBtn" disabled>提交再评</button>
             <button type="button" class="mini-btn" id="retryClearBtn" disabled>清除</button>
           </div>
-          <div id="retryResult" class="seg-box" style="margin-top:12px;"></div>
+          <div id="retryResult" class="seg-box" style="margin-top:12px;" aria-live="polite"></div>
         </div>
-      </div>
+      </dialog>
     </section>
 
     <audio id="clipPlayer" class="hidden"></audio>
@@ -805,26 +806,35 @@
       segs.forEach((seg, idx) => {
         const div = document.createElement("div");
         div.className = "seg-box" + (seg.uncertain ? " uncertain" : "");
-        let html = `<div><strong>[${seg.start_s}s – ${seg.end_s}s]</strong> ${seg.text}</div>`;
+        let html = `<div><strong>[${escHtml(String(seg.start_s ?? "—"))}s – ${escHtml(String(seg.end_s ?? "—"))}s]</strong> ${escHtml(seg.text)}</div>`;
         if (seg.uncertain) {
-          html += `<div class="sub" style="margin-top:4px;">存疑原因：${seg.reason || "识别置信度偏低"}</div>`;
+          html += `<div class="sub" style="margin-top:4px;">存疑原因：${escHtml(seg.reason || "识别置信度偏低")}</div>`;
           html += `<div style="margin-top:6px;">`;
           (seg.candidates || []).forEach((cand) => {
-            html += `<button type="button" class="cand-btn" data-idx="${idx}" data-cand="${cand.replace(/"/g, '&quot;')}">采用：${cand}</button>`;
+            html += `<button type="button" class="cand-btn" data-idx="${idx}" data-cand="${escHtml(cand)}">采用：${escHtml(cand)}</button>`;
           });
           html += `</div>`;
-          const sliceUrl = `/slice-audio?file=${encodeURIComponent(data.audio_id)}&start=${Math.max(0, Number(seg.start_s) || 0)}&end=${Number(seg.end_s) || (Number(seg.start_s) + 2)}`;
-          html += `<div style="margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="mini-btn" onclick="document.getElementById('segAudio_${idx}').play()">🎙️ 你的原句</button>
-            <span class="sub" style="margin:0;">可暂停 / 拖动重播</span>
-          </div>`;
-          html += `<audio id="segAudio_${idx}" controls src="${sliceUrl}" style="width:100%; margin-top:6px;"></audio>`;
+          const start = Number(seg.start_s ?? NaN);
+          const end = Number(seg.end_s ?? NaN);
+          const duration = Number(ac.duration_s);
+          const canSlice = data.audio_id && Number.isFinite(start) && Number.isFinite(end) &&
+            start >= 0 && end > start && end <= duration;
+          if (canSlice) {
+            const sliceUrl = `/slice-audio?file=${encodeURIComponent(data.audio_id)}&start=${Math.max(0, start - 0.15)}&end=${Math.min(duration, end + 0.25)}`;
+            html += `<div class="sub">原声片段（参考）</div><audio controls preload="none" src="${escHtml(sliceUrl)}"></audio>`;
+          }
+          if (data.audio_url) {
+            html += `<button type="button" class="mini-btn" data-transcript-audio="${escHtml(data.audio_url)}">🎙️ 听整段原录音</button>`;
+          }
         }
         div.innerHTML = html;
         container.appendChild(div);
       });
 
       document.getElementById("confirmedText").value = data.asr.raw_transcript || "";
+      container.querySelectorAll("[data-transcript-audio]").forEach(btn =>
+        btn.addEventListener("click", () => playUrl(btn.dataset.transcriptAudio))
+      );
       container.querySelectorAll(".cand-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           const idx = Number(btn.getAttribute("data-idx"));
@@ -1143,8 +1153,8 @@
 
     function formatSpokenMarkup(raw) {
       let safe = escHtml(raw || "");
-      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<span class="stress-word">$1</span>');
       safe = safe.replace(/\s*\/\s*/g, '<span class="pause-slash"> / </span>');
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<span class="stress-word">$1</span>');
       return safe;
     }
 
@@ -1348,6 +1358,7 @@
     }
 
     function renderStep3(r) {
+      closeRetryModal();
       renderScoreOverview(r);
       renderScoreEvidence(r);
 
@@ -1426,6 +1437,7 @@
       document.getElementById("acousticDetail").innerHTML =
         `<div>总时长：<strong>${ac.duration_s}s</strong> | 实测语速：<strong>${ac.actual_wpm ?? "—"} 词/分</strong>（纯说话时 ${ac.articulation_wpm ?? "—"} 词/分）</div>` +
         `<div>F0 音高均值：<strong>${ac.f0_mean_hz ?? "—"} Hz</strong> | 起伏标准差：<strong>${ac.f0_std_hz ?? "—"} Hz</strong></div>` +
+        (ac.quality_note ? `<div class="sub">${escHtml(ac.quality_note)}</div>` : "") +
         `<div class="sub" style="margin-top:4px;">${escHtml(ac.tone_note || "")}</div>` +
         `<div class="sub" style="margin-top:4px;">检出停顿（≥0.55s）：${escHtml(pauseText)}</div>`;
 
@@ -1448,52 +1460,74 @@
     // ---- 单句重录再评 ----
     let retryTargetText = "";
     let retryBlob = null;
+    let retryRevision = 0;
+    const retryOverlay = document.getElementById("retryOverlay");
+    const retrySubmitBtn = document.getElementById("retrySubmitBtn");
+    const retryResult = document.getElementById("retryResult");
+
+    function resetRetryFile() {
+      retryRevision++;
+      retryBlob = null;
+      document.getElementById("retryFileInput").value = "";
+      document.getElementById("retryHint").textContent = "尚未选择音频。";
+      retrySubmitBtn.disabled = true;
+      retrySubmitBtn.textContent = "提交再评";
+      document.getElementById("retryClearBtn").disabled = true;
+      retryResult.innerHTML = "";
+    }
 
     function openRetryModal(idx) {
       const d = (window.__deliveryFlags || [])[idx];
-      if (!d) return;
+      if (!d || retryOverlay.open) return;
       retryTargetText = (d.suggested_break || d.phrase || "").trim();
-      retryBlob = null;
-      document.getElementById("retryTarget").textContent = retryTargetText;
+      if (!retryTargetText) return;
+      resetRetryFile();
+      document.getElementById("retryTarget").innerHTML = formatSpokenMarkup(retryTargetText);
       const demoBtn = document.getElementById("retryDemoBtn");
       demoBtn.dataset.reportTts = retryTargetText;
-      demoBtn.dataset.ttsUrl = "";
-      document.getElementById("retryFileInput").value = "";
-      document.getElementById("retryHint").textContent = "尚未选择音频。";
-      document.getElementById("retrySubmitBtn").disabled = true;
-      document.getElementById("retryClearBtn").disabled = true;
-      document.getElementById("retryResult").innerHTML = "";
-      document.getElementById("retryOverlay").classList.remove("hidden");
+      demoBtn.dataset.ttsUrl = d.tts?.ok ? d.tts.url : "";
+      retryOverlay.showModal();
     }
 
     function closeRetryModal() {
-      document.getElementById("retryOverlay").classList.add("hidden");
+      if (!retryOverlay.open) return;
+      resetRetryFile();
+      retryOverlay.close();
     }
 
     document.getElementById("retryCloseBtn").addEventListener("click", closeRetryModal);
-    document.getElementById("retryOverlay").addEventListener("click", (e) => {
+    retryOverlay.addEventListener("click", (e) => {
       if (e.target === e.currentTarget) closeRetryModal();
+    });
+    retryOverlay.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      closeRetryModal();
     });
 
     async function handleRetryFile(f) {
-      if (!f) return;
-      document.getElementById("retrySubmitBtn").disabled = true;
+      if (!f || !retryOverlay.open) return;
+      const revision = ++retryRevision;
+      retryBlob = null;
+      retrySubmitBtn.disabled = true;
+      retrySubmitBtn.textContent = "提交再评";
+      retryResult.innerHTML = "";
       document.getElementById("retryClearBtn").disabled = false;
       if (f.name.toLowerCase().endsWith(".wav")) {
         retryBlob = f;
         document.getElementById("retryHint").textContent = "已载入：" + f.name;
-        document.getElementById("retrySubmitBtn").disabled = false;
+        retrySubmitBtn.disabled = false;
         return;
       }
       document.getElementById("retryHint").textContent = "正在浏览器本地转换为 16 kHz WAV…";
       try {
-        retryBlob = await convertFileToWav16k(f);
+        const converted = await convertFileToWav16k(f);
+        if (revision !== retryRevision) return;
+        retryBlob = converted;
         document.getElementById("retryHint").textContent = "已自动转为 WAV：" + retryBlob.name;
-        document.getElementById("retrySubmitBtn").disabled = false;
+        retrySubmitBtn.disabled = false;
       } catch (err) {
-        retryBlob = null;
+        if (revision !== retryRevision) return;
         document.getElementById("retryHint").textContent = "该音频格式无法在浏览器解码：" + err.message;
-        document.getElementById("retrySubmitBtn").disabled = true;
       }
     }
 
@@ -1516,38 +1550,36 @@
     retryDropZone.addEventListener("click", (e) => {
       if (e.target !== document.getElementById("retryFileInput")) document.getElementById("retryFileInput").click();
     });
-    document.getElementById("retryClearBtn").addEventListener("click", () => {
-      retryBlob = null;
-      document.getElementById("retryFileInput").value = "";
-      document.getElementById("retryHint").textContent = "尚未选择音频。";
-      document.getElementById("retrySubmitBtn").disabled = true;
-      document.getElementById("retryClearBtn").disabled = true;
-      document.getElementById("retryResult").innerHTML = "";
-    });
+    document.getElementById("retryClearBtn").addEventListener("click", resetRetryFile);
 
-    document.getElementById("retrySubmitBtn").addEventListener("click", async () => {
+    retrySubmitBtn.addEventListener("click", async () => {
       if (!retryBlob || !retryTargetText) return;
-      const btn = document.getElementById("retrySubmitBtn");
-      const resultBox = document.getElementById("retryResult");
-      btn.disabled = true;
-      btn.textContent = "正在评估…";
-      resultBox.innerHTML = "<p class='sub'>正在转写并评价这一句…</p>";
+      const revision = retryRevision;
+      retrySubmitBtn.disabled = true;
+      retrySubmitBtn.textContent = "正在评估…";
+      retryResult.innerHTML = "<p class='sub'>正在转写并评价这一句…</p>";
       try {
         const form = new FormData();
-        form.append("target", retryTargetText);
+        form.append("target", retryTargetText.replaceAll("**", "").replaceAll("/", " "));
         form.append("audio", retryBlob, retryBlob.name || "sentence.wav");
         const res = await fetch("/api/retry_sentence", { method: "POST", body: form });
         const data = await res.json();
+        if (revision !== retryRevision) return;
         if (!res.ok) throw new Error(data.error || res.statusText);
-        resultBox.innerHTML = `
+        const similarity = Number.isFinite(data.similarity) ? `${Math.round(data.similarity * 100)}%` : "—";
+        retryResult.innerHTML = `
           <div><strong>系统再评：</strong>${escHtml(data.verdict)}</div>
           <div class="sub" style="margin-top:6px;">识别到：${escHtml(data.heard || "（无）")}</div>
-          <div class="sub">相似度 ${Math.round((data.similarity || 0) * 100)}%（目标 ${data.target_word_count} 词 / 识别 ${data.heard_word_count} 词）· ${escHtml(data.pace_note || "")}</div>`;
+          <div class="sub"><span>用词相似度</span> ${similarity} · ${escHtml(data.pace_note || "")}</div>`;
       } catch (err) {
-        resultBox.innerHTML = `<span style="color:var(--red-ink);">评估失败：${escHtml(err.message)}</span>`;
+        if (revision === retryRevision) {
+          retryResult.innerHTML = `<span style="color:var(--red-ink);">评估失败：${escHtml(err.message)}</span>`;
+        }
       } finally {
-        btn.disabled = false;
-        btn.textContent = "提交再评";
+        if (revision === retryRevision) {
+          retrySubmitBtn.disabled = false;
+          retrySubmitBtn.textContent = "提交再评";
+        }
       }
     });
 

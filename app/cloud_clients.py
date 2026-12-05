@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 
 import requests
 
-from config import RESULTS_DIR, STEP_CACHE_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
+from config import MIDTERM_ENG_SAMPLE, RESULTS_DIR, STEP_CACHE_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
 from scoring import RUBRIC_INSTRUCTIONS, RUBRIC_VERSION, apply_scores
 
 
@@ -645,6 +645,8 @@ def step2_analyze_with_audio_llm(
             "critique_content": "整体意思能听懂，但更像在念书面实验报告而不是做 Presentation：缺少开头吸引注意力的钩子、各部分之间缺少显式的口语路标（signposting），结尾也没有一句强有力的核心总结。",
             "critique_delivery": f"实测有效发声占比 {int(acoustics.get('speech_ratio', 0)*100)}%，长卡顿 {acoustics.get('long_pause_count', 0)} 处。建议在每次抛观点前停顿半秒给听众反应时间，把关键词重读出来。",
         }
+        if wav_path.resolve() != MIDTERM_ENG_SAMPLE.resolve():
+            report.pop("rubric_observations", None)
         return apply_scores(report, acoustics, confirmed_transcript, target_speed)
 
     audio_hash = _file_sha256(wav_path)
@@ -690,9 +692,10 @@ def step2_analyze_with_audio_llm(
         "4. For `word` in pronunciation_flags and `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the UI can highlight it.\n"
         "5. For each delivery flag, use one complete sentence or clause for `phrase`. Copy the same text into `suggested_break`, adding only `/` for pauses and `**` around words to stress. Put rewrites in `script_sections` with the same pause and stress marks. Use section titles and boundaries that fit the actual speech.\n"
         "6. STRICT JSON VALIDITY: Never put unescaped ASCII double quotes (\") inside any JSON string value (always escape as \\\" or use single quotes ').\n\n"
-        "7. Listen to the actual audio, not just the transcript. An accurate transcript does NOT establish that sounds, stress, or linking were clear. Flag each pronunciation, delivery, structure, or strength issue you can genuinely hear or substantiate: quote the affected word or phrase and give one concrete action. Leave a category empty only when there is genuinely nothing to flag; never invent an issue that is not audible.\n"
+        "7. Review pronunciation, delivery, structure, and effective moments separately. A correct transcript does not confirm clear pronunciation, stress, or linking. For each category, return up to four distinct observations that are supported by the audio or confirmed transcript. Quote the relevant words, give one practical adjustment for each problem, and explain what worked for each strength. Assess only the recorded excerpt. Use empty lists when there is no evidence.\n"
         "8. Use speech_hesitations only for clear disruptions heard in the audio. Ignore natural breathing, deliberate pauses, repetition for emphasis and unobtrusive fillers. Do not populate this list with general pacing advice. Report at most three useful cases. Copy what you heard in English even if ASR removed it. Set kind to repeat (include adjacent repeats such as 'I, I' or 'b-b-but'), filler (quote at least two audible filler sounds such as 'um, so, um'), restart (use an ellipsis between the abandoned start and the restart), or pause (put [pause] where the thought audibly stalls and use a measured pause time). Give an approximate time from the start of the recording or null if uncertain, and a short actionable tip in tip. Put only the corrected spoken phrase in practice, with the stumble removed. For example, heard 'We, we tested the seal' becomes practice 'We tested the seal.' Use an empty list if uncertain. Keep these corrections separate from structure scores and measured pace.\n"
         "9. ANTI-ACCENT-BIAS (Srivastava et al., EMNLP 2026): Do NOT penalize non-native English accents or compare against a 'native speaker' baseline. Evaluate clarity strictly on intelligibility, word stress, pacing, and effective pauses.\n\n"
+        "Use clipping, background level and spectral measurements only as recording context. They do not establish intelligibility, pronunciation, or presentation quality.\n"
         f"{RUBRIC_INSTRUCTIONS}\n"
         f"Topic: {topic or 'Auto-detect from speech (user left blank)'}\n"
         f"Audience: {audience or 'Professor & classmates'}\n"
