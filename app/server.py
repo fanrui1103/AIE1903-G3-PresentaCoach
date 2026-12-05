@@ -558,11 +558,11 @@ class Handler(BaseHTTPRequestHandler):
             speech_ratio = float(acoustics.get("speech_ratio") or 0.0)
             long_pauses = int(acoustics.get("long_pause_count") or 0)
             if similarity >= 0.9:
-                verdict = "这句基本读对了，和示范高度一致；继续保持这个节奏和重音。"
+                verdict = "用词接近目标句。"
             elif similarity >= 0.6:
-                verdict = "读对了一部分，还有词没读准；建议再听一遍示范里的断句和重音后重录。"
+                verdict = "用词和目标句有出入，建议对照示范再练一遍。"
             elif heard_words:
-                verdict = "识别到的内容和目标句差别较大；建议先完整听示范，再放慢重录一遍。"
+                verdict = "识别到的内容和目标句差别较大，建议先完整听示范再重录。"
             else:
                 verdict = "未能识别到清晰语音，请确认录入了这一句，或改用 WAV 文件重试。"
 
