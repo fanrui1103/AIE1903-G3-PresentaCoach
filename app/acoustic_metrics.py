@@ -158,6 +158,8 @@ def analyze_acoustics(wav_path: Path) -> dict:
             "clipped_ratio": 0.0,
             "snr_db": None,
             "quality_note": "",
+            "spectral": None,
+            "spectral_note": "",
         }
 
     # Frame RMS energy (25 ms frame, 10 ms hop) — same principle as Assignment 2 VAD
@@ -191,6 +193,8 @@ def analyze_acoustics(wav_path: Path) -> dict:
             "clipped_ratio": 0.0,
             "snr_db": None,
             "quality_note": "",
+            "spectral": None,
+            "spectral_note": "",
         }
 
     first_sp = int(speech_indices[0])
@@ -262,6 +266,50 @@ def analyze_acoustics(wav_path: Path) -> dict:
     else:
         tone_note = f"Pitch variation is moderate and natural (F0 std = {f0_std:.1f} Hz)."
 
+    # Spectral descriptors (MFCC + timbre) over speech frames. These are
+    # descriptive evidence for the Audio-LLM prompt, not a quality verdict.
+    try:
+        centroid = librosa.feature.spectral_centroid(y=x, sr=sr, n_fft=frame_len, hop_length=hop_len)
+        bandwidth = librosa.feature.spectral_bandwidth(y=x, sr=sr, n_fft=frame_len, hop_length=hop_len)
+        rolloff = librosa.feature.spectral_rolloff(y=x, sr=sr, n_fft=frame_len, hop_length=hop_len)
+        flatness = librosa.feature.spectral_flatness(y=x, n_fft=frame_len, hop_length=hop_len)
+        zcr = librosa.feature.zero_crossing_rate(y=x, frame_length=frame_len, hop_length=hop_len)
+        mfcc = librosa.feature.mfcc(y=x, sr=sr, n_mfcc=13, n_fft=frame_len, hop_length=hop_len)
+
+        def _speech_mean(feat):
+            length = min(feat.shape[1], len(active_mask))
+            cols = feat[:, :length][:, active_mask[:length]]
+            return float(np.mean(cols)) if cols.size else None
+
+        centroid_hz = _speech_mean(centroid)
+        bandwidth_hz = _speech_mean(bandwidth)
+        rolloff_hz = _speech_mean(rolloff)
+        flatness_v = _speech_mean(flatness)
+        zcr_v = _speech_mean(zcr)
+        mfcc_len = min(mfcc.shape[1], len(active_mask))
+        mfcc_mean = [
+            round(float(v), 2)
+            for v in np.mean(mfcc[:, :mfcc_len][:, active_mask[:mfcc_len]], axis=1)
+        ]
+        spectral = {
+            "centroid_hz": round(centroid_hz, 1) if centroid_hz is not None else None,
+            "bandwidth_hz": round(bandwidth_hz, 1) if bandwidth_hz is not None else None,
+            "rolloff_hz": round(rolloff_hz, 1) if rolloff_hz is not None else None,
+            "flatness": round(flatness_v, 4) if flatness_v is not None else None,
+            "zcr": round(zcr_v, 4) if zcr_v is not None else None,
+            "mfcc_mean": mfcc_mean,
+        }
+    except Exception:
+        spectral = None
+
+    if spectral and spectral.get("centroid_hz") is not None:
+        spectral_note = (
+            f"客观谱形：频谱重心 {spectral['centroid_hz']:.0f} Hz、带宽 {spectral['bandwidth_hz']:.0f} Hz、"
+            f"平坦度 {spectral['flatness']:.3f}、过零率 {spectral['zcr']:.3f}（描述频谱形状，不直接代表好坏）。"
+        )
+    else:
+        spectral_note = ""
+
     long_pauses = [p for p in pauses if p["duration_s"] >= 1.2]
     return {
         "duration_s": round(duration_s, 2),
@@ -279,4 +327,6 @@ def analyze_acoustics(wav_path: Path) -> dict:
         "clipped_ratio": round(clipped_ratio, 5),
         "snr_db": snr_db,
         "quality_note": quality_note,
+        "spectral": spectral,
+        "spectral_note": spectral_note,
     }
