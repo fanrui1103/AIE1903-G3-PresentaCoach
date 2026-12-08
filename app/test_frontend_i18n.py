@@ -50,6 +50,32 @@ class FrontendI18nTests(unittest.TestCase):
         ):
             self.assertIn(f'id="{element_id}"', html)
 
+    def test_home_view_and_pointer_interaction_are_present(self):
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        theme = (STATIC_DIR / "theme.css").read_text(encoding="utf-8")
+        self.assertIn('id="homeView"', html)
+        self.assertIn('id="workspaceView" class="workspace-view hidden"', html)
+        self.assertIn('id="startPracticeBtn"', html)
+        self.assertIn('id="pointerScene"', html)
+        self.assertIn("pointermove", html)
+        self.assertIn("--pointer-x", html)
+        self.assertIn("--wave-boost", theme)
+        self.assertIn(".home-features", theme)
+
+    def test_audio_processing_progress_overlay_is_wired(self):
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        theme = (STATIC_DIR / "theme.css").read_text(encoding="utf-8")
+        self.assertIn('id="processingOverlay"', html)
+        self.assertIn('id="processingBar"', html)
+        self.assertIn('aria-valuemin="0"', html)
+        self.assertIn('aria-valuemax="100"', html)
+        self.assertIn("beginProcessing({", html)
+        self.assertIn("postFormWithProgress(", html)
+        self.assertIn("completeProcessing(", html)
+        self.assertIn("failProcessing(", html)
+        self.assertIn(".processing-overlay", theme)
+        self.assertIn(".processing-stages", theme)
+
     def test_cloud_explanation_languages(self):
         self.assertEqual(_explanation_language("zh-Hans"), "Simplified Chinese")
         self.assertEqual(_explanation_language("zh-Hant"), "Traditional Chinese")
