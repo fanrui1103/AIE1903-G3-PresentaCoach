@@ -1261,22 +1261,34 @@ details summary { color: var(--accent); font-size: 10px; font-weight: 750; }
 }
 
 /* Full-stage progress screen for upload, ASR, and Audio-LLM work. */
-body.processing-open {
+body:has(.processing-overlay[open]) {
   overflow: hidden;
 }
 
 .processing-overlay {
   position: fixed;
   inset: 0;
-  z-index: 2000;
-  display: grid;
-  place-items: center;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  color: var(--ink);
   padding: 24px;
   background:
     radial-gradient(circle at 50% 18%, rgba(241, 199, 103, 0.12), transparent 30rem),
     rgba(8, 28, 40, 0.76);
   backdrop-filter: blur(16px);
 }
+
+.processing-overlay[open] {
+  display: grid;
+  place-items: safe center;
+}
+
+.processing-overlay::backdrop { background: transparent; }
+.processing-dismiss { margin-top: 18px; }
 
 .processing-card {
   width: min(620px, 100%);
@@ -1417,6 +1429,13 @@ body.processing-open {
   animation: processing-shine 1.3s ease-in-out infinite;
 }
 
+.processing-track.is-indeterminate i {
+  width: 36%;
+  animation: processing-slide 1.5s ease-in-out infinite;
+}
+
+.processing-track.is-indeterminate i::after { display: none; }
+
 .processing-stages {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1467,6 +1486,7 @@ body.processing-open {
 }
 
 .processing-overlay.is-complete .processing-track i {
+  width: 100%;
   background: linear-gradient(90deg, #2d735d, #74c69f);
 }
 
@@ -1474,9 +1494,7 @@ body.processing-open {
   border-color: #e3aaa0;
 }
 
-.processing-overlay.is-error .processing-track i {
-  background: linear-gradient(90deg, #ad4d3e, #e88d7f);
-}
+.processing-overlay.is-error .processing-track { display: none; }
 
 .processing-overlay.is-error .processing-progress-meta,
 .processing-overlay.is-error .processing-stages span.is-active {
@@ -1501,6 +1519,11 @@ body.processing-open {
 @keyframes processing-shine {
   from { transform: translateX(-100%); }
   to { transform: translateX(130%); }
+}
+
+@keyframes processing-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(280%); }
 }
 
 @media (max-width: 600px) {

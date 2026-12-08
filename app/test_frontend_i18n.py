@@ -71,8 +71,10 @@ class FrontendI18nTests(unittest.TestCase):
         self.assertIn('aria-valuemax="100"', html)
         self.assertIn("beginProcessing({", html)
         self.assertIn("postFormWithProgress(", html)
-        self.assertIn("completeProcessing(", html)
-        self.assertIn("failProcessing(", html)
+        self.assertIn('<dialog id="processingOverlay"', html)
+        self.assertIn("processingOverlay.showModal()", html)
+        self.assertIn('xhr.upload.addEventListener("load", onUploaded)', html)
+        self.assertIn("finishProcessing(", html)
         self.assertIn(".processing-overlay", theme)
         self.assertIn(".processing-stages", theme)
 
