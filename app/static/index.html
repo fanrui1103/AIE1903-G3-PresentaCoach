@@ -71,9 +71,23 @@
     @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.25;} }
     #statusBar { font-weight: 600; color: var(--accent); margin: 10px 0 16px; min-height: 1.4em; }
     .seg-box {
-      padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px;
+      padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px;
     }
     .seg-box.uncertain { background: var(--warn-bg); border-color: var(--warn-line); }
+    .seg-box.repeat { background: #fff4e5; border-color: #f79009; }
+    .seg-box textarea {
+      width: 100%; min-height: 2.1em; height: auto; field-sizing: content;
+      margin: 4px 0 0; padding: 6px 8px; font: inherit; line-height: 1.4;
+    }
+    #segmentsContainer .seg-box textarea {
+      min-height: 2.1em;
+    }
+    .seg-tag {
+      display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 2px 8px;
+      border-radius: 999px; margin-right: 6px;
+    }
+    .seg-tag.repeat { background: #ffead5; color: #b54708; }
+    .seg-tag.uncertain { background: var(--warn-bg); color: #93370d; }
     .cand-btn { font-size: 0.86rem; padding: 5px 10px; background: #fff; border-color: var(--warn-line); }
     .word-red {
       background: var(--red-bg); color: var(--red-ink); border-bottom: 2px solid var(--red-ink);
@@ -93,9 +107,30 @@
     th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
     .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; font-size: 0.84rem; }
     .legend span { padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+    .watch-words { margin: 8px 0 18px; }
+    .watch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 8px;
+    }
+    .watch-chip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+    }
+    .watch-chip strong { display: block; font-size: 0.95rem; line-height: 1.3; }
+    .watch-chip .sub { margin: 0; font-size: 0.78rem; line-height: 1.3; }
+    .watch-chip .mini-btn { margin: 0; flex: none; }
+
     .script-box {
       background: #fcfbf8; border: 1px solid var(--line); border-radius: 8px;
       padding: 14px 16px; font-size: 1.02rem; line-height: 1.85;
+      white-space: pre-wrap;
     }
     .annotation-detail + .annotation-detail { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
     .hl-red {
@@ -188,7 +223,7 @@
           <span>03</span>
           <div><strong data-static>诊断报告</strong><small data-static>改稿、发音与表现</small></div>
         </a>
-        <a href="#compareBox">
+        <a href="#compareBox" data-step-link="record">
           <span>↺</span>
           <div><strong data-static>练习记录</strong><small data-static>对比两次表现</small></div>
         </a>
@@ -202,7 +237,7 @@
       </div>
       <div class="sidebar-profile">
         <span>Z</span>
-        <div><strong>Zhu Zhiming</strong><small data-static>前端与交互</small></div>
+        <div><strong>Zhu Zhiming</strong><small data-static>SAI</small></div>
       </div>
     </aside>
 
@@ -283,11 +318,11 @@
       </div>
 
     <nav class="flow-nav" aria-label="练习步骤">
-      <a href="#step1Card" class="is-active"><b>1</b><span data-static>录音与目标</span></a>
+      <a href="#step1Card" class="is-active" data-flow-step="1"><b>1</b><span data-static>录音与目标</span></a>
       <i></i>
-      <a href="#step2Card"><b>2</b><span data-static>确认转写</span></a>
+      <a href="#step2Card" data-flow-step="2"><b>2</b><span data-static>确认转写</span></a>
       <i></i>
-      <a href="#step3Card"><b>3</b><span data-static>生成报告</span></a>
+      <a href="#step3Card" data-flow-step="3"><b>3</b><span data-static>生成报告</span></a>
     </nav>
 
     <!-- STEP 1 -->
@@ -311,7 +346,7 @@
               <select id="targetSpeed">
                 <option value="自然适中 (约 130–160 词/分)">自然适中（130–160 词/分）</option>
                 <option value="偏慢清晰 (约 110–130 词/分，适合讲清技术细节)">偏慢清晰（110–130 词/分）</option>
-                <option value="紧凑高效 (约 160+ 词/分，适合限时路演)">紧凑高效（160+ 词/分）</option>
+                <option value="紧凑高效 (约 160–190 词/分，适合限时路演)">紧凑高效（160–190 词/分）</option>
                 <option value="不限制语速">不限制语速</option>
               </select>
             </div>
@@ -391,12 +426,16 @@
 
     <!-- STEP 2 -->
     <section id="step2Card" class="card hidden">
-      <h2>第 2 步：核对语音转写与语义存疑句子（防 AI 猜错原意）</h2>
-      <p class="sub">先确认黄色存疑句你想表达的意思（也可直接编辑全文），再让 Audio-LLM 听原音频做全面诊断。</p>
+      <h2>第 2 步：逐句核对转写（点句子就能改）</h2>
+      <p class="sub">橙色是卡壳重复，黄色是可能听错。点「建议修改」会直接改好这一句，页面不会跳走。</p>
       <div id="acousticsPreview" class="note-blue"></div>
+      <div id="step2AudioBar"></div>
       <div id="segmentsContainer"></div>
-      <label style="margin-top:10px;">确认后的逐字稿（可直接修改）：</label>
-      <textarea id="confirmedText" rows="4"></textarea>
+      <details id="fullTranscriptBox" style="margin-top:10px;">
+        <summary style="cursor:pointer; font-size:0.88rem; color:var(--accent); font-weight:600;">展开全文确认稿（一般不用改这里）</summary>
+        <label style="margin-top:10px;">确认后的逐字稿：</label>
+        <textarea id="confirmedText" rows="4"></textarea>
+      </details>
       <label><input type="checkbox" id="verifyDeliveryAudio" /> 校验断句回听（将候选录音片段发送至阿里云 DashScope 转写核对）</label>
       <button type="button" class="good" id="step2Btn">确认无误，生成诊断报告与标准发音</button>
     </section>
@@ -414,6 +453,7 @@
 
       <section class="score-overview" aria-labelledby="scoreOverviewTitle">
         <h3 id="scoreOverviewTitle">本次评分</h3>
+        <p class="sub" id="scoreMethodNote">语速按整段词/分算。听得懂、句子通顺、稿子清楚，普通合格是 74，不是 82。音高只压清晰度，不改语法和稿子结构。没有核对过的项目留空，不补一个好看的分数。</p>
         <div class="score-overview-body">
           <div id="scoreAxes" class="score-axes"></div>
           <div id="structureBreakdown" class="structure-breakdown hidden"></div>
@@ -473,6 +513,8 @@
           <div id="grammarTable"></div>
         </div>
       </div>
+
+      <div id="watchWords"></div>
 
       <!-- 第 4 层：前后练习对比 + 再练一遍 -->
       <div style="margin-top:20px; border-top:1px solid var(--line); padding-top:16px;">
@@ -1013,7 +1055,7 @@
         renderStep2(data);
         step2Btn.disabled = false;
         finishProcessing(job, "转写完成，可以核对逐字稿。");
-        setStatus("第 1 步完成，请核对黄色存疑句后继续。");
+        setStatus("第 1 步完成，请直接在句子上核对；橙色是卡壳重复。");
       } catch (err) {
         if (job !== processingJob) return;
         finishProcessing(job, err.message, true);
@@ -1023,74 +1065,130 @@
       }
     });
 
-    function renderStep2(data, transcript = data.asr.raw_transcript || "") {
-      const ac = data.acoustics;
+    function syncConfirmedFromSegments() {
+      const confirmed = document.getElementById("confirmedText");
+      const segs = asObjects(currentStep1?.asr?.segments);
+      confirmed.value = segs.map((seg) => (seg.text || "").trim()).filter(Boolean).join(" ");
+    }
+
+    function suggestionForSegment(seg) {
+      return String((seg.candidates && seg.candidates[0]) || seg.repeat_fix || "").trim();
+    }
+
+    function applySegmentSuggestion(idx, cand, data) {
+      const segs = asObjects(data?.asr?.segments);
+      const orig = segs[idx]?.text || "";
+      if (!cand || !segs[idx]) return;
+      if (orig !== cand) userCorrections.push({ from: orig, to: cand });
+      segs[idx].text = cand;
+      segs[idx].uncertain = false;
+      segs[idx].repeat = false;
+      segs[idx].filler = false;
+      segs[idx].candidates = [];
+      segs[idx].repeat_fix = "";
+      const box = document.querySelector(`[data-seg-edit="${idx}"]`);
+      if (box) {
+        box.value = cand;
+        const card = box.closest(".seg-box");
+        card?.classList.remove("uncertain", "repeat");
+        card?.querySelectorAll(".seg-tag, .seg-reason, .seg-suggest").forEach((el) => el.remove());
+      }
+      syncConfirmedFromSegments();
+    }
+
+    function renderStep2(data, transcript) {
+      const ac = data.acoustics && typeof data.acoustics === "object" ? data.acoustics : {};
+      if (!data.asr || typeof data.asr !== "object") data.asr = { segments: [], model_used: "" };
       document.getElementById("acousticsPreview").innerHTML =
-        `<strong>本地声学体检结果（真实计算）：</strong>总时长 ${ac.duration_s}s · 有效发声 ${ac.speech_s}s（占比 ${Math.round(ac.speech_ratio*100)}%）· ` +
-        `长停顿（≥1.2s）${ac.long_pause_count} 处 · F0 均值/起伏：${ac.f0_mean_hz ?? "—"} / ${ac.f0_std_hz ?? "—"} Hz` +
-        `<br><span class="sub">模型来源：${data.asr.model_used}</span>`;
+        `<strong>本地声学体检结果（真实计算）：</strong>总时长 ${ac.duration_s ?? "—"}s · 有效发声 ${ac.speech_s ?? "—"}s（占比 ${Math.round((ac.speech_ratio || 0) * 100)}%）· ` +
+        `长停顿（≥1.2s）${ac.long_pause_count ?? 0} 处 · F0 均值/起伏：${ac.f0_mean_hz ?? "—"} / ${ac.f0_std_hz ?? "—"} Hz` +
+        `<br><span class="sub">模型来源：${data.asr.model_used || "—"}</span>`;
+
+      const audioBar = document.getElementById("step2AudioBar");
+      if (data.audio_url) {
+        audioBar.innerHTML = `<button type="button" class="mini-btn" id="playFullTranscriptBtn">听整段原录音</button>`;
+        audioBar.querySelector("button").addEventListener("click", () => playUrl(data.audio_url));
+      } else {
+        audioBar.innerHTML = "";
+      }
 
       const container = document.getElementById("segmentsContainer");
       container.innerHTML = "";
-      const segs = data.asr.segments || [];
+      const segs = asObjects(data.asr.segments);
+      data.asr.segments = segs;
+      if (!segs.length && (transcript || data.asr.raw_transcript)) {
+        segs.push({ text: transcript || data.asr.raw_transcript, start_s: 0, end_s: ac.duration_s, uncertain: false });
+        data.asr.segments = segs;
+      }
       segs.forEach((seg, idx) => {
         const div = document.createElement("div");
-        div.className = "seg-box" + (seg.uncertain ? " uncertain" : "");
-        let html = `<div><strong>[${escHtml(String(seg.start_s ?? "—"))}s – ${escHtml(String(seg.end_s ?? "—"))}s]</strong> ${escHtml(seg.text)}</div>`;
-        if (seg.uncertain) {
-          html += `<div class="sub" style="margin-top:4px;">存疑原因：${escHtml(seg.reason || "识别置信度偏低")}</div>`;
-          html += `<div style="margin-top:6px;">`;
-          (seg.candidates || []).forEach((cand) => {
-            html += `<button type="button" class="cand-btn" data-idx="${idx}" data-cand="${escHtml(cand)}">采用：${escHtml(cand)}</button>`;
-          });
+        const isRepeat = Boolean(seg.repeat || seg.filler);
+        const flagged = isRepeat || Boolean(seg.uncertain);
+        div.className = "seg-box" + (seg.uncertain ? " uncertain" : "") + (isRepeat ? " repeat" : "");
+        const start = Number(seg.start_s ?? NaN);
+        const end = Number(seg.end_s ?? NaN);
+        const duration = Number(ac.duration_s);
+        const canSlice = data.audio_id && Number.isFinite(start) && Number.isFinite(end) &&
+          start >= 0 && end > start && end <= duration;
+        let html = `<div><strong>[${escHtml(String(seg.start_s ?? "—"))}s – ${escHtml(String(seg.end_s ?? "—"))}s]</strong>`;
+        if (isRepeat) html += ` <span class="seg-tag repeat">卡壳重复</span>`;
+        if (seg.uncertain) html += ` <span class="seg-tag uncertain">可能听错</span>`;
+        html += `</div>`;
+        if (isRepeat && seg.repeat_reason) {
+          html += `<div class="sub seg-reason" style="margin-top:4px;">${escHtml(seg.repeat_reason)}</div>`;
+        }
+        html += `<textarea data-seg-edit="${idx}">${escHtml(seg.text || "")}</textarea>`;
+        const suggestion = suggestionForSegment(seg);
+        if (flagged && suggestion) {
+          if (seg.uncertain && seg.reason) {
+            html += `<div class="sub seg-reason">存疑原因：${escHtml(seg.reason)}</div>`;
+          }
+          html += `<div class="seg-suggest" style="margin-top:6px;">`;
+          html += `<button type="button" class="cand-btn" data-idx="${idx}" data-cand="${escHtml(suggestion)}">建议修改：${escHtml(suggestion)}</button>`;
           html += `</div>`;
-          const start = Number(seg.start_s ?? NaN);
-          const end = Number(seg.end_s ?? NaN);
-          const duration = Number(ac.duration_s);
-          const canSlice = data.audio_id && Number.isFinite(start) && Number.isFinite(end) &&
-            start >= 0 && end > start && end <= duration;
-          if (canSlice) {
-            const sliceUrl = `/slice-audio?file=${encodeURIComponent(data.audio_id)}&start=${Math.max(0, start - 0.15)}&end=${Math.min(duration, end + 0.25)}`;
-            html += `<div class="sub">原声片段（参考）</div><audio controls preload="none" src="${escHtml(sliceUrl)}"></audio>`;
-          }
-          if (data.audio_url) {
-            html += `<button type="button" class="mini-btn" data-transcript-audio="${escHtml(data.audio_url)}">🎙️ 听整段原录音</button>`;
-          }
+        }
+        if (flagged && canSlice) {
+          const sliceUrl = `/slice-audio?file=${encodeURIComponent(data.audio_id)}&start=${Math.max(0, start - 0.15)}&end=${Math.min(duration, end + 0.25)}`;
+          html += `<div style="margin-top:6px;"><button type="button" class="mini-btn" data-transcript-audio="${escHtml(sliceUrl)}">🎙️ 听这一句</button></div>`;
         }
         div.innerHTML = html;
         container.appendChild(div);
       });
 
       const confirmed = document.getElementById("confirmedText");
-      confirmed.value = transcript;
+      confirmed.value = transcript || segs.map((seg) => (seg.text || "").trim()).filter(Boolean).join(" ");
       container.querySelectorAll("[data-transcript-audio]").forEach(btn =>
         btn.addEventListener("click", () => playUrl(btn.dataset.transcriptAudio))
       );
-      container.querySelectorAll(".cand-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const idx = Number(btn.getAttribute("data-idx"));
-          const cand = btn.getAttribute("data-cand");
-          const origSeg = segs[idx];
-          const original = origSeg.text || "";
-          const current = confirmed.value;
-          const alreadySegmented = current === segs.map(s => s.text).join(" ");
-          const start = alreadySegmented
-            ? segs.slice(0, idx).reduce((offset, s) => offset + s.text.length + 1, 0)
-            : current.indexOf(original);
-          const end = start + original.length;
-          if (!original || start < 0 || (!alreadySegmented && current.indexOf(original, end) >= 0)) {
-            setStatus("无法唯一定位存疑句，请在逐字稿中手动修改。");
-            confirmed.focus();
-            return;
+      container.querySelectorAll("[data-seg-edit]").forEach((box) => {
+        const idx = Number(box.getAttribute("data-seg-edit"));
+        const commit = () => {
+          const before = segs[idx].text || "";
+          const after = box.value;
+          segs[idx].text = after;
+          if (before.trim() !== after.trim()) {
+            userCorrections.push({ from: before, to: after });
+            segs[idx].uncertain = false;
+            segs[idx].repeat = false;
+            box.closest(".seg-box")?.classList.remove("uncertain", "repeat");
+            box.closest(".seg-box")?.querySelectorAll(".seg-tag, .seg-reason, .seg-suggest").forEach((el) => el.remove());
           }
-          userCorrections.push({ from: origSeg.text, to: cand });
-          segs[idx].text = cand;
-          segs[idx].uncertain = false;
-          renderStep2(data, current.slice(0, start) + cand + current.slice(end));
+          syncConfirmedFromSegments();
+        };
+        box.addEventListener("input", syncConfirmedFromSegments);
+        box.addEventListener("change", commit);
+        box.addEventListener("blur", commit);
+      });
+      container.querySelectorAll(".cand-btn").forEach((btn) => {
+        btn.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          applySegmentSuggestion(Number(btn.getAttribute("data-idx")), btn.getAttribute("data-cand"), data);
         });
       });
 
       step2Card.classList.remove("hidden");
+      setActiveNav("2");
       step2Card.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
@@ -1231,6 +1329,10 @@
       }
     });
 
+    function asObjects(value) {
+      return Array.isArray(value) ? value.filter((item) => item && typeof item === "object") : [];
+    }
+
     function escHtml(str) {
       return String(str || "")
         .replace(/&/g, "&amp;")
@@ -1239,12 +1341,126 @@
         .replace(/"/g, "&quot;");
     }
 
+    function renderSegmentPace(ac) {
+      const segs = asObjects(currentStep1?.asr?.segments);
+      const overall = Number(ac.actual_wpm);
+      if (!segs.length) {
+        return `<div class="sub" style="margin-top:6px;">这次没有分句时间，只能看整段平均。</div>`;
+      }
+      const rows = [];
+      segs.forEach((seg) => {
+        const words = String(seg.text || "").trim().split(/\s+/).filter(Boolean);
+        const start = Number(seg.start_s);
+        const end = Number(seg.end_s);
+        const seconds = end - start;
+        if (!Number.isFinite(seconds) || seconds < 2.5 || words.length < 5) return;
+        const wpm = Math.round(words.length * 60 / seconds);
+        if (!Number.isFinite(overall) || Math.abs(wpm - overall) < 25) return;
+        rows.push({
+          wpm,
+          delta: wpm - overall,
+          start: start.toFixed(1),
+          end: end.toFixed(1),
+          preview: words.slice(0, 7).join(" "),
+        });
+      });
+      if (!rows.length) {
+        return `<div class="sub" style="margin-top:6px;">各句语速和整段平均差不多，没有单独特别快或特别慢的句子。</div>`;
+      }
+      rows.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+      const lines = rows.slice(0, 4).map((row) =>
+        `<div class="sub">${row.delta > 0 ? "偏快" : "偏慢"} ${row.wpm} 词/分 · ${row.start}s–${row.end}s · ${escHtml(row.preview)}</div>`
+      ).join("");
+      return `<div class="sub" style="margin-top:6px;">下面只列出和整段平均差得比较多的句子，不另算一个分数：</div>${lines}`;
+    }
+
+    function renderWatchWords(report) {
+      const items = asObjects(report.watch_words);
+      if (!items.length) return "";
+      const cards = items.map((item) => `
+        <div class="watch-chip">
+          <div>
+            <strong>${escHtml(item.word)}</strong>
+            <div class="sub">${item.ipa ? `/${escHtml(item.ipa)}/` : "词典里没有音标"}</div>
+          </div>
+          ${reportTtsButton(item.word, "听标准发音")}
+        </div>`).join("");
+      return `<div class="watch-words">
+        <div class="sub" style="margin:0 0 4px; font-weight:700;">少见词读音（was、usually 这类日常词不列）</div>
+        <p class="sub" style="margin:0 0 8px;">音标是词典里的美式读法，不是系统听出来的对错。</p>
+        <div class="watch-grid">${cards}</div>
+      </div>`;
+    }
+
+    const SCRIPT_WORD = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)?/gu;
+
+    function scriptWords(text) {
+      return Array.from(String(text || "").matchAll(SCRIPT_WORD), (match) => ({
+        word: match[0].toLowerCase(),
+        start: match.index,
+        end: match.index + match[0].length,
+      }));
+    }
+
+    function quotePieces(raw) {
+      let text = String(raw || "");
+      text = text.split(/\s*(?:—|–|——)\s*/)[0];
+      text = text.split(/[\u4e00-\u9fff]/)[0];
+      return text.split(/\.{3}|…/).map((part) => part.trim()).filter(Boolean);
+    }
+
+    function locateWords(spans, phrase) {
+      const needle = scriptWords(phrase).map((item) => item.word);
+      if (!needle.length || needle.length > 40) return null;
+      for (let index = 0; index <= spans.length - needle.length; index += 1) {
+        if (needle.every((word, offset) => spans[index + offset].word === word)) {
+          return { start: spans[index].start, end: spans[index + needle.length - 1].end };
+        }
+      }
+      return null;
+    }
+
+    function withReadableBreaks(text, segments) {
+      const spans = scriptWords(text);
+      const cuts = [];
+      let cursor = 0;
+      asObjects(segments).forEach((segment) => {
+        const words = scriptWords(segment.text || "").map((item) => item.word);
+        if (words.length < 4) return;
+        for (let index = cursor; index <= spans.length - words.length; index += 1) {
+          if (!words.every((word, offset) => spans[index + offset].word === word)) continue;
+          if (index > 0) cuts.push(spans[index].start);
+          cursor = index + words.length;
+          break;
+        }
+      });
+      if (cuts.length < 2) {
+        let lineWords = 0;
+        for (let index = 1; index < spans.length; index += 1) {
+          lineWords += 1;
+          const word = text.slice(spans[index].start, spans[index].end);
+          const previous = text.slice(spans[index - 1].start, spans[index - 1].end);
+          const newSentence = word.length > 1 && /^[A-Z]/.test(word) && /[a-z]/.test(previous);
+          if (lineWords >= 12 && newSentence) {
+            cuts.push(spans[index].start);
+            lineWords = 0;
+          }
+        }
+      }
+      let broken = text;
+      [...new Set(cuts)].sort((a, b) => b - a).forEach((pos) => {
+        if (broken[pos - 1] !== "\n") broken = `${broken.slice(0, pos)}\n${broken.slice(pos)}`;
+      });
+      return broken;
+    }
+
     function renderInlineScript(r) {
-      const text = r.confirmed_transcript || document.getElementById("confirmedText").value || "";
+      const source = r.confirmed_transcript || document.getElementById("confirmedText").value || "";
+      const text = withReadableBreaks(source, r.segments || currentStep1?.asr?.segments);
       const box = document.getElementById("inlineScriptBox");
       document.getElementById("inlineInspector").classList.add("hidden");
+      const spans = scriptWords(text);
 
-      // A timed segment can contain several sentences, and its text can predate a manual edit.
       const sentences = typeof Intl.Segmenter === "function"
         ? Array.from(new Intl.Segmenter("en", { granularity: "sentence" }).segment(text),
           ({ index, segment }) => ({ start: index, end: index + segment.trimEnd().length }))
@@ -1252,35 +1468,42 @@
 
       // Priority order: red (4) > yellow (3) > blue (2) > green (1)
       const candidates = [];
-      (r.pronunciation_flags || []).forEach((p) => {
+      asObjects(r.pronunciation_flags).forEach((p) => {
         if (p.word) candidates.push({ target: p.word, kind: "red", prio: 4, data: p });
       });
-      (r.delivery_flags || []).forEach((d) => {
-        if (d.phrase) candidates.push({ target: d.phrase.replaceAll("/", " ").trim(), kind: "yellow", prio: 3, data: d });
+      asObjects(r.delivery_flags).forEach((d) => {
+        if (d.phrase) candidates.push({ target: String(d.phrase).replaceAll("/", " ").trim(), kind: "yellow", prio: 3, data: d });
       });
-      (r.structure_flags || []).forEach((s) => {
+      asObjects(r.structure_flags).forEach((s) => {
         if (s.phrase) candidates.push({ target: s.phrase, kind: "blue", prio: 2, data: s });
       });
-      (r.strength_flags || []).forEach((g) => {
+      asObjects(r.strength_flags).forEach((g) => {
         if (g.phrase) candidates.push({ target: g.phrase, kind: "green", prio: 1, data: g });
       });
 
       const ranges = [];
       candidates.forEach((candidate) => {
-        const needle = candidate.target.trim();
-        if (!needle) return;
-        const pattern = needle.split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
-        const match = new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, "iu").exec(text);
-        if (!match) return;
-        let start = match.index;
-        let end = start + match[0].length;
-        if (candidate.kind !== "red") {
-          const firstSentence = sentences.find((span) => span.start <= start && start < span.end);
-          const lastSentence = sentences.find((span) => span.start < end && end <= span.end);
-          if (firstSentence) start = firstSentence.start;
-          if (lastSentence) end = lastSentence.end;
-        }
-        ranges.push({ ...candidate, start, end });
+        quotePieces(candidate.target).forEach((piece) => {
+          const found = locateWords(spans, piece);
+          if (!found) return;
+          let start = found.start;
+          let end = found.end;
+          if (candidate.kind !== "red") {
+            const firstSentence = sentences.find((span) => span.start <= start && start < span.end);
+            const lastSentence = sentences.find((span) => span.start < end && end <= span.end);
+            const sentenceStart = firstSentence ? firstSentence.start : start;
+            const sentenceEnd = lastSentence ? lastSentence.end : end;
+            const sentenceWords = text.slice(sentenceStart, sentenceEnd).trim().split(/\s+/).filter(Boolean).length;
+            const coversMost = sentenceEnd - sentenceStart > text.length * 0.45;
+            if (sentenceWords <= 32 && !coversMost) {
+              start = sentenceStart;
+              end = sentenceEnd;
+            }
+          }
+          const highlightedWords = text.slice(start, end).trim().split(/\s+/).filter(Boolean).length;
+          if (candidate.kind !== "red" && highlightedWords > 32) return;
+          ranges.push({ ...candidate, start, end });
+        });
       });
 
       ranges.sort((a, b) => b.prio - a.prio || a.start - b.start);
@@ -1354,7 +1577,11 @@
 
     function renderComparison(curr, prev) {
       const box = document.getElementById("compareBox");
-      if (!prev) {
+      if (!curr || typeof curr !== "object") {
+        box.innerHTML = "<p class='sub'>这次还没有可对比的练习记录。</p>";
+        return;
+      }
+      if (!prev || typeof prev !== "object") {
         box.innerHTML = "<p class='sub'>这是第一条记录！再录一遍并生成报告，就能在这里看到前后对比进步幅度。</p>";
         return;
       }
@@ -1375,7 +1602,7 @@
           <tr><td>发音清晰度分</td><td>${pSc.clarity_score ?? "—"}</td><td>${cSc.clarity_score ?? "—"}</td><td>${scoreDelta("clarity_score")}</td></tr>
           <tr><td>语法正确度分</td><td>${pSc.grammar_score ?? "—"}</td><td>${cSc.grammar_score ?? "—"}</td><td>${scoreDelta("grammar_score")}</td></tr>
           <tr><td>${curr.scoring_version ? "语速匹配分" : "流利度与表现分"}</td><td>${pSc.fluency_score ?? "—"}</td><td>${cSc.fluency_score ?? "—"}</td><td>${scoreDelta("fluency_score")}</td></tr>
-          <tr><td>内容与结构分</td><td>${pSc.structure_score ?? "—"}</td><td>${cSc.structure_score ?? "—"}</td><td>${scoreDelta("structure_score")}</td></tr>
+          <tr><td>稿子结构分</td><td>${pSc.structure_score ?? "—"}</td><td>${cSc.structure_score ?? "—"}</td><td>${scoreDelta("structure_score")}</td></tr>
         </table>
         ${!sameRubric || !samePaceTarget ? "<p class='sub'>评分版本或语速目标不同，相关分数不计算差值。</p>" : ""}
       `;
@@ -1386,7 +1613,16 @@
       try {
         const res = await fetch("/api/history");
         const data = await res.json();
-        const items = (data.items || []).filter(x => !currEntry || x.id !== currEntry.id);
+        const items = (Array.isArray(data.items) ? data.items : []).filter(
+          (item) => item && typeof item === "object" && (!currEntry || item.id !== currEntry.id)
+        );
+        if (!currEntry || typeof currEntry !== "object") {
+          sel.innerHTML = items.length
+            ? items.map((it, idx) => `<option value="${idx}">${escHtml(it.timestamp)} · ${escHtml(it.topic)} (${it.duration_s}s)</option>`).join("")
+            : "<option value=''>暂无往期记录</option>";
+          renderComparison(null, null);
+          return;
+        }
         if (!items.length) {
           sel.innerHTML = "<option value=''>暂无往期记录</option>";
           renderComparison(currEntry, null);
@@ -1511,7 +1747,7 @@
         ["发音清晰度", scores.clarity_score],
         ["语法正确度", scores.grammar_score],
         [scoring ? "语速匹配" : "流利度与表现", scores.fluency_score],
-        ["内容与结构", scores.structure_score],
+        ["稿子结构", scores.structure_score],
       ].map(([label, score]) => [label, normalizeScore(score)]);
 
       const axes = document.getElementById("scoreAxes");
@@ -1526,12 +1762,17 @@
 
       const breakdown = document.getElementById("structureBreakdown");
       breakdown.classList.toggle("hidden", !scoring?.structure);
-      const structureCount = scoring?.structure ? Object.keys(scoring.structure).length : 0;
+      const structureCount = scoring?.structure
+        ? Object.keys(getStructureLabels(scoring.version)).filter((key) => {
+            const item = scoring.structure[key];
+            return item && typeof item === "object" && normalizeScore(item.points) != null;
+          }).length
+        : 0;
       const structureSource = scoring?.source === "offline_demo_rubric"
         ? '<span class="score-source">离线演示估算</span>'
         : "";
       breakdown.innerHTML = scoring?.structure ? `
-        <h4>结构评分明细 ${structureSource}</h4>
+        <h4>稿子结构明细 ${structureSource}</h4>
         <dl>${Object.entries(getStructureLabels(scoring.version)).map(([key, label]) => {
           const item = scoring.structure[key];
           const points = normalizeScore(scoring.version === "1.0" ? [60, 80, 100][item?.level] : item?.points);
@@ -1546,8 +1787,10 @@
           `;
         }).join("")}</dl>
         <p class="sub">${structureCount === 3
-          ? "内容与结构得分取这三项的平均值。"
-          : "录音时长或有效内容不足，未生成的结构分数不会用推测值代替。"}</p>
+          ? "稿子结构得分取这三项的平均值。它看的是确认稿好不好跟，不是声音把结构讲出来了。"
+          : scoring.structure_gap === "short"
+            ? "录音短于目标时长的 60% 时，只压「关键内容讲透」，不把整项清空，也不压「重点清楚」。"
+            : "模型这次没把三项结构写完整，所以结构分是空的。不是录音太短。再生成一次即可。"}</p>
       ` : "";
     }
 
@@ -1557,19 +1800,30 @@
       container.classList.toggle("hidden", !scoring);
       if (!scoring) return;
       const criteria = [
-        ["发音清晰度", scoring.language.clarity],
-        ["语法正确度", scoring.language.grammar],
-        ...Object.entries(getStructureLabels(scoring.version)).map(([key, label]) => [label, scoring.structure[key]]),
+        ["发音清晰度", (scoring.language || {}).clarity],
+        ["语法正确度", (scoring.language || {}).grammar],
+        ...Object.entries(getStructureLabels(scoring.version)).map(([key, label]) => [label, (scoring.structure || {})[key]]),
       ];
-      const { wpm, low, high } = scoring.pace;
-      const target = high != null ? `${low}–${high}` : `${low}+`;
+      const paceInfo = scoring.pace || {};
+      const wpm = paceInfo.wpm;
+      const low = paceInfo.low;
+      const high = paceInfo.high;
+      const target = high != null ? `${low}–${high}` : (low == null ? "" : `${low}+`);
+      const paceExtra = [
+        paceInfo.articulation_wpm != null ? `<span>说话时</span> ${escHtml(paceInfo.articulation_wpm)} <span>词/分</span>` : "",
+        paceInfo.long_pause_count != null ? `<span>长停顿</span> ${escHtml(paceInfo.long_pause_count)} <span>次</span>` : "",
+      ].filter(Boolean).join(" · ");
       const pace = low == null
         ? "<span>未设语速目标</span>"
-        : `<span>实测语速</span> ${escHtml(wpm ?? "—")} <span>词/分</span> · <span>目标语速</span> ${target} <span>词/分</span>`;
+        : `<span>整段</span> ${escHtml(wpm ?? "—")} <span>词/分</span> · <span>目标</span> ${target} <span>词/分</span>${paceExtra ? " · " + paceExtra : ""}`;
       const legacyRubric = scoring.version === "1.0";
       const rubricExplanations = {
         "1.0": "0、1、2 档分别对应 60、80、100 分，结构取三项平均。语速在目标内得 100 分，每偏离 1 词/分扣 1 分。",
         "2.0": "说得清楚、语法正确，各为 80 分。满分需要具体例子体现出色表现。结构看主观点、论据和结尾，三项取平均，完整练习缺一项，该项记 0 分。",
+        "3.1": "普通合格是 2 级 = 82 分。3 级接近满分需要音高有起伏、时长也够；念稿偏平或内容明显短于目标时，系统会把 3 级压回 2 级，避免稿子好看就打满分。语速完全按实测词/分。",
+        "3.2": "只有语速是公式算的。其余分数先由模型提议等级，后台再用实测音高否决。音高起伏低于 32 Hz 时，不能给 93–100，一律按合格 82，页面上的依据也改成后台说明，不再展示模型的夸奖。",
+        "3.3": "语言和稿子结构共用一张表：2 级中位是 74，表示听得懂的合格，还不是良好。最高 97，不发 100。音高只压清晰度，而且只许降分。语法看原始转写。结构三项缺一就留空。3 级先不发，因为还没有重音对齐，也还不能自动区分句式。",
+        "3.4": "语言和稿子结构共用一张表：2 级中位是 74，表示听得懂的合格。3 级是 86 / 92 / 97。语法和稿子结构可以拿到 3 级，但要有确认稿里的原句；语法还要看出两种不同句式。清晰度没有逐词重点对齐，最高停在 2 级。语法只看第一轮确认稿，已经改掉的口误不计。音高只压清晰度。结构三项缺一就留空。",
       };
       const rubricExplanation = rubricExplanations[scoring.version] ||
         "同一档内，表现越稳定，分数越高。结构看听众能否抓住重点、跟上思路、听明白关键内容。故事、演示、讨论等形式都适用。";
@@ -1578,12 +1832,21 @@
           ${scoring.source === "offline_demo_rubric" ? " · <span>评分来源</span> 离线演示样例" : ""}
           ${report.cached ? " · <span>已复用相同练习的评估</span>" : ""}</p>
         <p class="sub">${pace}</p>
+        ${scoring.revised_script_note ? `<p class="sub">${escHtml(scoring.revised_script_note)}</p>` : ""}
         <p class="sub">${rubricExplanation}</p>
-        ${legacyRubric ? "" : '<p class="sub">语速在目标内得 100 分，每偏离 1 词/分扣 1 分。</p>'}
-        <p class="sub">证据不足时以「—」显示。语速评分至少需要 15 秒且 20 词，完整结构至少需要 30 秒且 40 词。</p>
-        <ul>${criteria.map(([label, item]) => `
-          <li><strong>${label}</strong> ${item ? `${legacyRubric ? `${item.level}/2` : `${item.points}/100`} · ${escHtml(item.note)}` : "—"}</li>
-        `).join("")}</ul>
+        ${scoring.version === "3.3" || scoring.version === "3.4"
+          ? '<p class="sub">语速落在所选区间得 90；没有超过 1.2 秒的长停顿再记 100。每偏出 10 词/分扣 8 分。分数只解释整段平均，说话时的词/分和长停顿写在旁边。</p>'
+          : (legacyRubric ? "" : '<p class="sub">语速在目标内得 100 分，每偏离 1 词/分扣 1 分。</p>')}
+        <p class="sub">${scoring.version === "3.3" || scoring.version === "3.4"
+          ? "证据不足时以「—」显示。语速至少需要 15 秒且 20 词。结构三项缺任何一项就留空，不补 0 分，也不补合格分。"
+          : "证据不足时以「—」显示。语速评分至少需要 15 秒且 20 词，完整结构至少需要 30 秒且 40 词。"}</p>
+        <ul>${criteria.map(([label, item]) => {
+          const row = item && typeof item === "object" ? item : null;
+          const shown = !row ? null : (legacyRubric ? (row.level == null ? null : `${row.level}/2`) : (row.points == null ? null : `${row.points}/100`));
+          return `
+          <li><strong>${label}</strong> ${shown == null ? "—" : `${shown}${row.capped ? " · 已按规则压低" : ""} · ${escHtml(row.note)}`}</li>
+        `;
+        }).join("")}</ul>
       `;
     }
 
@@ -1595,7 +1858,7 @@
       }
       panel.innerHTML = `
         <h4 style="margin:12px 0 6px;">卡顿与口头禅</h4>
-        ${items.map(item => `
+        ${asObjects(items).map(item => `
           <div class="phrase-yellow">
             <div><strong>原话</strong> · ${escHtml(item.heard)}
               ${Number.isFinite(item.start_s) ? `<span class="sub"> · <span>约</span> ${item.start_s}s</span>` : ""}
@@ -1613,8 +1876,11 @@
       renderScoreOverview(r);
       renderScoreEvidence(r);
 
-      const sum = r.summary || {};
-      const pri = (sum.top_two_priorities || []).map(x => `<li>${escHtml(x)}</li>`).join("");
+      const sum = r.summary && typeof r.summary === "object" ? r.summary : {};
+      const priorities = Array.isArray(sum.top_two_priorities)
+        ? sum.top_two_priorities.filter((item) => typeof item === "string")
+        : [];
+      const pri = priorities.map(x => `<li>${escHtml(x)}</li>`).join("");
       document.getElementById("topPriorities").innerHTML =
         `<strong>本次最值得改的两件事（模型：${escHtml(r.model_used || "")}）：</strong><ol style="margin:6px 0 4px;">${pri}</ol>` +
         `<div class="sub">${escHtml(sum.overall_note || "")}</div>`;
@@ -1625,8 +1891,8 @@
         `<strong>上台表现与节奏诊断：</strong><br>${escHtml(r.critique_delivery || "暂无表现点评。")}`;
 
       // Section-by-section Pre rewrite
-      const sections = (r.script_sections && r.script_sections.length)
-        ? r.script_sections
+      const sections = asObjects(r.script_sections).length
+        ? asObjects(r.script_sections)
         : (r.polished_script ? [{ section: "参考改写稿", original: r.confirmed_transcript || "", revised: r.polished_script, why: "调整为更自然的上台口语表达。" }] : []);
       window.__sectionTexts = sections.map(s => s.revised || "");
       document.getElementById("scriptSectionsBox").innerHTML = sections.map((s, idx) => `
@@ -1654,12 +1920,13 @@
       const ac = r.acoustics || {};
       document.getElementById("paceCard").innerHTML =
         `<div><strong>实测节奏：</strong>${escHtml(ac.pace_verdict || `总时长 ${ac.duration_s}s，实测语速 ${ac.actual_wpm ?? "—"} 词/分`)}</div>` +
-        `<div class="sub" style="margin-top:4px;">有效发声 ${ac.speech_s}s（占 ${Math.round((ac.speech_ratio||0)*100)}%），长停顿（≥1.2s）${ac.long_pause_count ?? 0} 处</div>`;
+        `<div class="sub" style="margin-top:4px;">这个分数用整段平均：确认稿总词数 ÷ 整段秒数。有效发声 ${ac.speech_s}s（占 ${Math.round((ac.speech_ratio||0)*100)}%），长停顿（≥1.2s）${ac.long_pause_count ?? 0} 处</div>` +
+        renderSegmentPace(ac);
       renderSpeechHesitations(r.speech_hesitations);
 
       // Pronunciation red words
       const pronEl = document.getElementById("pronFlags");
-      pronEl.innerHTML = (r.pronunciation_flags || []).map((p) => {
+      const pronCards = asObjects(r.pronunciation_flags).map((p) => {
         return `<div class="seg-box">
           <span class="word-red">${escHtml(p.word)}</span> <span class="sub">[${p.start_s}s – ${p.end_s}s]</span>
           <div style="margin-top:4px;">${escHtml(p.issue)}</div>
@@ -1669,12 +1936,14 @@
             ${reportTtsButton(p.word, "听标准发音", p.tts)}
           </div>
         </div>`;
-      }).join("") || "<p class='sub'>暂未发现明显发音可疑词。</p>";
+      }).join("");
+      pronEl.innerHTML = pronCards || "<p class='sub'>暂未发现明显发音可疑词。</p>";
+      document.getElementById("watchWords").innerHTML = renderWatchWords(r);
 
       // Delivery yellow flags
       window.__deliveryFlags = r.delivery_flags || [];
       const delEl = document.getElementById("deliveryFlags");
-      delEl.innerHTML = (r.delivery_flags || []).map((d, idx) => {
+      delEl.innerHTML = asObjects(r.delivery_flags).map((d, idx) => {
         return `<div class="phrase-yellow">
           <div><strong>建议重音与断句：</strong>${formatSpokenMarkup(d.suggested_break || d.phrase)}</div>
           <div class="sub">${d.orig_slice_url ? `[${d.start_s}s – ${d.end_s}s] ` : ""}${escHtml(d.issue)}</div>
@@ -1684,7 +1953,7 @@
         </div>`;
       }).join("") || "<p class='sub'>没有额外的断句建议。</p>";
 
-      const pauseText = (ac.pauses || []).map(p => `${p.start_s}s–${p.end_s}s (${p.duration_s}s)`).join("；") || "无";
+      const pauseText = asObjects(ac.pauses).map(p => `${p.start_s}s–${p.end_s}s (${p.duration_s}s)`).join("；") || "无";
       document.getElementById("acousticDetail").innerHTML =
         `<div>总时长：<strong>${ac.duration_s}s</strong> | 实测语速：<strong>${ac.actual_wpm ?? "—"} 词/分</strong>（纯说话时 ${ac.articulation_wpm ?? "—"} 词/分）</div>` +
         `<div>F0 音高均值：<strong>${ac.f0_mean_hz ?? "—"} Hz</strong> | 起伏标准差：<strong>${ac.f0_std_hz ?? "—"} Hz</strong></div>` +
@@ -1692,19 +1961,29 @@
         `<div class="sub" style="margin-top:4px;">${escHtml(ac.tone_note || "")}</div>` +
         `<div class="sub" style="margin-top:4px;">检出停顿（≥0.55s）：${escHtml(pauseText)}</div>`;
 
+      const feedback = Array.isArray(r.structure_feedback)
+        ? r.structure_feedback.filter((item) => typeof item === "string")
+        : [];
       document.getElementById("structureList").innerHTML =
-        "<ul>" + (r.structure_feedback || []).map(s => `<li>${escHtml(s)}</li>`).join("") + "</ul>";
+        "<ul>" + feedback.map(s => `<li>${escHtml(s)}</li>`).join("") + "</ul>";
 
-      const gRows = (r.grammar_notes || []).map(g =>
+      const confirmedScript = r.confirmed_transcript || document.getElementById("confirmedText").value || "";
+      const confirmedSpans = scriptWords(confirmedScript);
+      const liveGrammar = asObjects(r.grammar_notes).filter((note) => locateWords(confirmedSpans, note.original));
+      const gRows = liveGrammar.map(g =>
         `<tr><td>${escHtml(g.original)}</td><td><strong>${escHtml(g.revised)}</strong></td><td>${escHtml(g.reason)}</td></tr>`
       ).join("");
-      document.getElementById("grammarTable").innerHTML = gRows
-        ? `<table><tr><th>原句</th><th>修改建议</th><th>理由</th></tr>${gRows}</table>`
+      const clearedGrammar = asObjects(r.grammar_notes).length > 0 && !liveGrammar.length
+        ? `<p class="sub">确认稿里这些语法问题已经改掉了，不计入语法分。</p>`
         : "";
+      document.getElementById("grammarTable").innerHTML = (gRows
+        ? `<table><tr><th>原句</th><th>修改建议</th><th>理由</th></tr>${gRows}</table>`
+        : "") + clearedGrammar;
 
       loadAndRenderHistory(r.history_entry);
 
       step3Card.classList.remove("hidden");
+      setActiveNav("3");
       step3Card.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
@@ -1853,16 +2132,31 @@
     const pointerScene = document.getElementById("pointerScene");
     const homeVisual = pointerScene?.querySelector(".home-visual");
 
+    function stepKeyFromTarget(targetId) {
+      if (!targetId || targetId === "homeView") return "home";
+      if (targetId === "compareBox") return "record";
+      const match = String(targetId).match(/step(\d)/i);
+      return match ? match[1] : "1";
+    }
+
+    function setActiveNav(stepKey) {
+      const onHome = !stepKey || stepKey === "home";
+      document.querySelectorAll("[data-home-link]").forEach((link) => {
+        link.classList.toggle("is-active", onHome);
+      });
+      document.querySelectorAll(".coach-nav [data-step-link]").forEach((link) => {
+        link.classList.toggle("is-active", !onHome && link.dataset.stepLink === String(stepKey));
+      });
+      document.querySelectorAll(".flow-nav a").forEach((link) => {
+        link.classList.toggle("is-active", !onHome && link.dataset.flowStep === String(stepKey));
+      });
+    }
+
     function setWorkspaceVisible(visible, targetId = "") {
       homeView?.classList.toggle("hidden", visible);
       workspaceView?.classList.toggle("hidden", !visible);
       document.body.classList.toggle("is-home", !visible);
-      document.querySelectorAll("[data-home-link]").forEach((link) => {
-        link.classList.toggle("is-active", !visible);
-      });
-      document.querySelectorAll(".coach-nav [data-step-link]").forEach((link) => {
-        link.classList.toggle("is-active", visible && link.dataset.stepLink === (targetId.match(/\d/)?.[0] || "1"));
-      });
+      setActiveNav(visible ? stepKeyFromTarget(targetId || "step1Card") : "home");
       requestAnimationFrame(() => {
         if (visible && targetId) {
           document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1892,6 +2186,26 @@
         event.preventDefault();
         setWorkspaceVisible(true, link.getAttribute("href").slice(1));
       });
+    });
+
+    const navSections = [
+      ["step1Card", "1"],
+      ["step2Card", "2"],
+      ["step3Card", "3"],
+      ["compareBox", "record"],
+    ];
+    const workspaceNavObserver = new IntersectionObserver((entries) => {
+      if (document.body.classList.contains("is-home")) return;
+      const visible = entries
+        .filter((entry) => entry.isIntersecting && !entry.target.classList.contains("hidden"))
+        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+      if (visible) setActiveNav(visible.target.dataset.navStep);
+    }, { rootMargin: "-18% 0px -58% 0px", threshold: [0.12, 0.28, 0.5, 0.75] });
+    navSections.forEach(([id, key]) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.dataset.navStep = key;
+      workspaceNavObserver.observe(el);
     });
 
     if (pointerScene && homeVisual) {
