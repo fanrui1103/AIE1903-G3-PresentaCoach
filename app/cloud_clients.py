@@ -182,8 +182,14 @@ def transcribe_playback_clip(wav_bytes: bytes) -> str:
 
 
 def _clean_json_text(s: str) -> str:
-    # Remove trailing commas before } or ] and raw control characters inside strings
+    # Remove trailing commas before } or ]
     s = re.sub(r",(\s*[}\]])", r"\1", s)
+    # Repair missing commas between a completed JSON property value and the next "key": line
+    s = re.sub(
+        r'(["\]\}]|\btrue\b|\bfalse\b|\bnull\b|\d)\s*\r?\n(\s*"[^"\r\n]+"\s*:)',
+        r"\1,\n\2",
+        s,
+    )
     return s
 
 
@@ -873,15 +879,25 @@ def step2_analyze_with_audio_llm(
             content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
         try:
             parsed = _extract_json_block(content)
+            incomplete = (
+                "critique_content" in parsed
+                and not parsed.get("critique_delivery")
+                and not parsed.get("script_sections")
+                and not parsed.get("polished_script")
+            )
+            if incomplete and attempt == 0:
+                raise ModelOutputError("Incomplete Step 2 JSON output (missing critique_delivery/script_sections)")
         except ModelOutputError:
             if attempt:
                 raise
-            logger.warning("Retrying Step 2 after invalid model output")
+            logger.warning("Retrying Step 2 after invalid or incomplete model output")
+            body.pop("response_format", None)
+            body["temperature"] = 0.2
             body["messages"][0]["content"][-1]["text"] = (
                 f"{prompt}\n"
-                "Return one complete JSON object. Keep the rubric and evidence requirements. "
-                "Use short notes, avoid double quotes within note text, and include at most two items "
-                "in each coaching list other than script_sections. Close all arrays and objects."
+                "Return one complete JSON object including critique_delivery and script_sections. "
+                "Keep the rubric and evidence requirements. Use short notes, avoid double quotes within note text, "
+                "and include at most two items in each coaching list other than script_sections. Close all arrays and objects."
             )
         else:
             break
