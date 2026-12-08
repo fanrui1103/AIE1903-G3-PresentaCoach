@@ -187,9 +187,12 @@ def apply_scores(report: dict, acoustics: dict, transcript: str, target_speed: s
         "structure_score": round(sum(item["points"] for item in structure.values()) / len(STRUCTURE_ITEMS))
         if len(structure) == len(STRUCTURE_ITEMS) else None,
     }
+    source = "audio_llm"
+    if report.get("mode") == "local_demo_no_key":
+        source = "offline_demo_rubric" if evidence else "local_measurements"
     report["scoring"] = {
         "version": RUBRIC_VERSION,
-        "source": "offline_demo_rubric" if report.get("mode") == "local_demo_no_key" else "audio_llm",
+        "source": source,
         "language": language,
         "structure": structure,
         "pace": {"wpm": actual_wpm, "low": low, "high": high},

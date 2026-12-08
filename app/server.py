@@ -1,10 +1,12 @@
 """Local HTTP server for PresentaCoach (AIE1903 Group 3 Final Project)."""
+import io
 import json
 import mimetypes
 import re
 import socket
 import time
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -509,6 +511,72 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             self._json(200, report)
+            return
+
+        if path == "/api/retry_sentence":
+            form = self._parse_multipart_form()
+            target = str(form.getfirst("target") or "").strip()
+            target_words = _spoken_words(target).split()
+            if not target_words:
+                self._json(400, {"error": "missing target sentence"})
+                return
+            upload = form.getfile("audio")
+            if upload is None:
+                self._json(400, {"error": "missing audio file"})
+                return
+            raw = upload.data
+            if not raw:
+                self._json(400, {"error": "empty audio"})
+                return
+            if not get_api_key():
+                self._json(503, {"error": "单句再评需要启用云端转写。"})
+                return
+            try:
+                x, sr = load_mono_16k(raw)
+                wav_buf = io.BytesIO()
+                sf.write(wav_buf, x, sr, format="WAV")
+                wav_bytes = wav_buf.getvalue()
+            except Exception as exc:
+                self._json(400, {"error": f"could not decode audio: {exc}"})
+                return
+
+            try:
+                acoustics = analyze_acoustics(wav_bytes)
+                heard = transcribe_playback_clip(wav_bytes).strip() if acoustics["speech_s"] > 0 else ""
+            except Exception as exc:
+                self._json(500, {"error": str(exc)})
+                return
+
+            heard_words = _spoken_words(heard).split()
+            similarity = (
+                SequenceMatcher(None, target_words, heard_words, autojunk=False).ratio() if heard_words else None
+            )
+
+            speech_ratio = float(acoustics.get("speech_ratio") or 0.0)
+            long_pauses = int(acoustics.get("long_pause_count") or 0)
+            if similarity is None:
+                verdict = "未能识别到目标句中的用词，请确认录入后再试。"
+            elif similarity >= 0.9:
+                verdict = "用词接近目标句。"
+            elif similarity >= 0.6:
+                verdict = "用词和目标句有出入，建议对照示范再练一遍。"
+            else:
+                verdict = "识别到的内容和目标句差别较大，建议先完整听示范再重录。"
+
+            self._json(
+                200,
+                {
+                    "ok": True,
+                    "target": target,
+                    "heard": heard,
+                    "target_word_count": len(target_words),
+                    "heard_word_count": len(heard_words),
+                    "similarity": round(similarity, 3) if similarity is not None else None,
+                    "verdict": verdict,
+                    "pace_note": f"有效发声占比 {int(speech_ratio * 100)}%，长停顿 {long_pauses} 处",
+                    "acoustics": acoustics,
+                },
+            )
             return
 
         if path == "/api/tts":

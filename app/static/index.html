@@ -151,18 +151,32 @@
     }
     .drop-zone.drag-over { border-color: var(--accent); background: #eef5ff; }
     .drop-hint { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
+    .retry-overlay {
+      padding: 0; border: 0; border-radius: 12px;
+      width: min(560px, calc(100% - 32px)); max-height: 90vh;
+    }
+    .retry-overlay::backdrop { background: rgba(20, 24, 28, 0.45); }
+    .retry-panel {
+      background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+      max-width: 560px; width: 100%; max-height: 90vh; overflow: auto; padding: 18px 20px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+    }
   </style>
   <link rel="stylesheet" href="/static/theme.css" />
 </head>
-<body>
+<body class="is-home">
   <div class="app-shell">
     <aside class="coach-sidebar" aria-label="练习导航">
-      <a class="coach-brand" href="#step1Card" aria-label="PR3COACH">
+      <a class="coach-brand" href="#homeView" data-home-link aria-label="PR3COACH">
         <span class="brand-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span><strong>PR3COACH</strong><small data-static>声演教练</small></span>
       </a>
       <nav class="coach-nav">
-        <a class="is-active" href="#step1Card" data-step-link="1">
+        <a class="is-active" href="#homeView" data-home-link>
+          <span>00</span>
+          <div><strong data-static>项目首页</strong><small data-static>认识 PR3COACH</small></div>
+        </a>
+        <a href="#step1Card" data-step-link="1">
           <span>01</span>
           <div><strong data-static>新建练习</strong><small data-static>录音与演讲目标</small></div>
         </a>
@@ -195,7 +209,7 @@
     <div class="main-pane">
   <main>
     <header>
-      <div>
+      <div class="header-copy">
         <p class="eyebrow">AI Presentation Practice</p>
         <h1>PR3COACH · 声演教练</h1>
         <p class="sub">AIE1903 Group 3 · ASR + Audio-LLM 直听分析 + TTS 标准音闭环</p>
@@ -212,6 +226,65 @@
         <div id="apiBadge" class="badge">正在检查服务状态…</div>
       </div>
     </header>
+
+    <section id="homeView" class="home-view" aria-labelledby="homeTitle">
+      <div class="home-hero" id="pointerScene">
+        <div class="pointer-glow" aria-hidden="true"></div>
+        <div class="home-hero-copy">
+          <p class="eyebrow">YOUR PRESENTATION, HEARD DIFFERENTLY</p>
+          <h2 id="homeTitle">让每一次练习，<br><em>都有下一次改进的方向。</em></h2>
+          <p class="home-lead" data-static>上传一段试讲录音。PR3COACH 会听你的发音、停顿与表达，再结合讲稿结构给出可以马上照做的修改建议。</p>
+          <div class="home-actions">
+            <button type="button" class="primary home-primary" id="startPracticeBtn">开始我的练习 <span aria-hidden="true">→</span></button>
+            <a class="home-secondary" href="#homeFeatures" data-static>看看它能做什么</a>
+          </div>
+          <div class="home-proof" aria-label="产品能力">
+            <span data-static>真实音频分析</span>
+            <span data-static>三语界面</span>
+            <span data-static>标准音示范</span>
+          </div>
+        </div>
+
+        <div class="home-visual" aria-label="可交互的语音波形演示">
+          <div class="visual-orbit orbit-one" aria-hidden="true"></div>
+          <div class="visual-orbit orbit-two" aria-hidden="true"></div>
+          <div class="live-wave" aria-hidden="true">
+            <i style="--bar: 0.48"></i><i style="--bar: 0.82"></i><i style="--bar: 0.64"></i>
+            <i style="--bar: 1"></i><i style="--bar: 0.72"></i><i style="--bar: 0.9"></i>
+            <i style="--bar: 0.58"></i><i style="--bar: 0.76"></i><i style="--bar: 0.42"></i>
+          </div>
+          <div class="pointer-target" aria-hidden="true"><span></span></div>
+          <div class="visual-caption">
+            <strong data-static>移动鼠标，和声音互动</strong>
+            <span data-static>光标会改变声场、光晕与波形</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="homeFeatures" class="home-features">
+        <article class="home-feature">
+          <span class="feature-index">01</span>
+          <h3 data-static>先确认，再评分</h3>
+          <p data-static>把没听清的句子交还给你确认，避免 AI 猜错原意后继续分析。</p>
+        </article>
+        <article class="home-feature">
+          <span class="feature-index">02</span>
+          <h3 data-static>声音与讲稿一起看</h3>
+          <p data-static>同时检查发音、语速、停顿、语法和 Presentation 结构。</p>
+        </article>
+        <article class="home-feature">
+          <span class="feature-index">03</span>
+          <h3 data-static>下一遍知道怎么改</h3>
+          <p data-static>逐段改稿、原声回放和标准示范连成一条完整的练习闭环。</p>
+        </article>
+      </div>
+    </section>
+
+    <div id="workspaceView" class="workspace-view hidden">
+      <div class="workspace-toolbar">
+        <button type="button" class="mini-btn back-home-btn" id="backHomeBtn">← 返回首页</button>
+        <span data-static>演讲练习工作台</span>
+      </div>
 
     <nav class="flow-nav" aria-label="练习步骤">
       <a href="#step1Card" class="is-active"><b>1</b><span data-static>录音与目标</span></a>
@@ -417,12 +490,71 @@
         </div>
         <div id="compareBox" class="seg-box"></div>
       </div>
+
+      <!-- 单句重录再评 -->
+      <dialog id="retryOverlay" class="retry-overlay" aria-labelledby="retryTitle">
+        <div class="retry-panel">
+          <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin-bottom:10px;">
+            <h3 id="retryTitle" style="margin:0;">重新练这一句</h3>
+            <button type="button" class="mini-btn" id="retryCloseBtn" style="margin:0;">✕ 关闭</button>
+          </div>
+          <div class="phrase-yellow" style="margin-bottom:10px;">
+            <div><strong>目标句：</strong><span id="retryTarget"></span></div>
+            <div style="margin-top:6px;">
+              <button type="button" class="mini-btn" id="retryDemoBtn" data-report-tts="" data-tts-url="">🔊 听示范</button>
+            </div>
+          </div>
+          <label for="retryFileInput">上传你重新录的这一句（WAV / MP3 / M4A / OGG）</label>
+          <div id="retryDropZone" class="drop-zone">
+            <input id="retryFileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,audio/*" />
+            <div class="drop-hint">拖拽音频文件到此处，或点击选择</div>
+          </div>
+          <p class="sub" id="retryHint">尚未选择音频。</p>
+          <p class="sub">提交后将这段录音发送给阿里云 DashScope 转写，并比较用词。</p>
+          <div style="margin-top:8px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <button type="button" class="primary" id="retrySubmitBtn" disabled>提交再评</button>
+            <button type="button" class="mini-btn" id="retryClearBtn" disabled>清除</button>
+          </div>
+          <div id="retryResult" class="seg-box" style="margin-top:12px;" aria-live="polite"></div>
+        </div>
+      </dialog>
     </section>
+    </div>
 
     <audio id="clipPlayer" class="hidden"></audio>
   </main>
     </div>
   </div>
+
+  <dialog id="processingOverlay" class="processing-overlay" aria-labelledby="processingTitle" aria-describedby="processingMessage">
+    <div class="processing-card">
+      <div class="processing-visual" aria-hidden="true">
+        <span class="processing-ring ring-a"></span>
+        <span class="processing-ring ring-b"></span>
+        <span class="processing-core"><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+      <p class="eyebrow">PR3COACH AUDIO ENGINE</p>
+      <h2 id="processingTitle">音频正在处理</h2>
+      <p id="processingMessage" class="processing-message" role="status"></p>
+
+      <div class="processing-progress">
+        <div class="processing-progress-meta">
+          <span id="processingStage"></span>
+          <strong id="processingPercent" aria-hidden="true"></strong>
+        </div>
+        <div class="processing-track" id="processingProgress" role="progressbar" aria-labelledby="processingStage" aria-valuemin="0" aria-valuemax="100">
+          <i id="processingBar"></i>
+        </div>
+      </div>
+
+      <div class="processing-stages" aria-hidden="true">
+        <span data-processing-stage="transfer"></span>
+        <span data-processing-stage="analysis"></span>
+        <span data-processing-stage="result"></span>
+      </div>
+      <button type="button" class="mini-btn processing-dismiss" id="processingDismissBtn" autofocus>收起进度窗口</button>
+    </div>
+  </dialog>
 
   <script src="/static/i18n.js"></script>
   <script>
@@ -432,6 +564,7 @@
     const clipPlayer = document.getElementById("clipPlayer");
     const audioHint = document.getElementById("audioHint");
     const step1Btn = document.getElementById("step1Btn");
+    const step2Btn = document.getElementById("step2Btn");
     const step2Card = document.getElementById("step2Card");
     const step3Card = document.getElementById("step3Card");
 
@@ -534,6 +667,127 @@
 
     function setStatus(msg) { statusBar.textContent = msg; }
 
+    const processingOverlay = document.getElementById("processingOverlay");
+    const processingMessage = document.getElementById("processingMessage");
+    const processingProgress = document.getElementById("processingProgress");
+    const processingStage = document.getElementById("processingStage");
+    const processingPercent = document.getElementById("processingPercent");
+    const processingBar = document.getElementById("processingBar");
+    let processingJob = null;
+    let processingHideTimer = null;
+
+    function setProcessingStage(job, stage) {
+      if (job !== processingJob) return;
+      job.stage = stage;
+      job.uploadPercent = null;
+      const [label, message] = job.stages[stage];
+      const stages = Object.keys(job.stages);
+      const activeIndex = stages.indexOf(stage);
+      processingStage.textContent = label;
+      processingMessage.textContent = message;
+      processingPercent.textContent = "";
+      processingBar.style.width = "";
+      processingProgress.removeAttribute("aria-valuenow");
+      processingProgress.classList.toggle("is-indeterminate", stage !== "result");
+      document.querySelectorAll("[data-processing-stage]").forEach((item) => {
+        const key = item.dataset.processingStage;
+        const index = stages.indexOf(key);
+        item.classList.toggle("hidden", index < 0);
+        if (index < 0) return;
+        item.textContent = job.stages[key][0];
+        item.classList.toggle("is-active", index === activeIndex);
+        item.classList.toggle("is-complete", index < activeIndex);
+      });
+    }
+
+    function setUploadProgress(job, ratio) {
+      if (job !== processingJob || job.stage !== "transfer") return;
+      const percent = Math.min(100, Math.max(job.uploadPercent ?? 0, Math.floor(ratio * 100)));
+      job.uploadPercent = percent;
+      processingProgress.classList.remove("is-indeterminate");
+      processingProgress.setAttribute("aria-valuenow", String(percent));
+      processingBar.style.width = `${percent}%`;
+      processingPercent.textContent = `${percent}%`;
+    }
+
+    function beginProcessing({ stage, stages }) {
+      clearTimeout(processingHideTimer);
+      const job = { stages };
+      processingJob = job;
+      processingOverlay.classList.remove("is-complete", "is-error");
+      processingProgress.removeAttribute("aria-hidden");
+      setProcessingStage(job, stage);
+      if (!processingOverlay.open) processingOverlay.showModal();
+      return job;
+    }
+
+    function finishProcessing(job, message, failed = false) {
+      if (job !== processingJob) return;
+      if (!failed) setProcessingStage(job, "result");
+      processingStage.textContent = failed ? "处理失败" : "处理完成";
+      processingMessage.textContent = message;
+      processingPercent.textContent = "";
+      processingProgress.classList.remove("is-indeterminate");
+      processingProgress.removeAttribute("aria-valuenow");
+      processingProgress.setAttribute("aria-hidden", "true");
+      processingOverlay.classList.add(failed ? "is-error" : "is-complete");
+      if (processingOverlay.open) {
+        processingHideTimer = setTimeout(() => closeProcessing(job), failed ? 2200 : 650);
+      } else {
+        closeProcessing(job);
+      }
+    }
+
+    function closeProcessing(job = processingJob) {
+      if (job !== processingJob) return;
+      clearTimeout(processingHideTimer);
+      processingJob = null;
+      if (processingOverlay.open) processingOverlay.close();
+    }
+
+    function resetAudioAnalysis() {
+      audioSelectionVersion++;
+      currentStep1 = null;
+      userCorrections = [];
+      closeRetryModal();
+      closeProcessing();
+      step2Card.classList.add("hidden");
+      step3Card.classList.add("hidden");
+      return audioSelectionVersion;
+    }
+
+    document.getElementById("processingDismissBtn").addEventListener("click", () => processingOverlay.close());
+
+    function postFormWithProgress(url, form, { onProgress, onUploaded }) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", url);
+        xhr.upload.addEventListener("progress", (event) => {
+          if (event.lengthComputable && event.total > 0) {
+            onProgress(event.loaded / event.total);
+          }
+        });
+        xhr.upload.addEventListener("load", onUploaded);
+        xhr.addEventListener("load", () => {
+          let data;
+          try {
+            data = JSON.parse(xhr.responseText);
+          } catch {
+            reject(new Error("服务器返回了无法解析的结果。"));
+            return;
+          }
+          resolve({
+            ok: xhr.status >= 200 && xhr.status < 300,
+            status: xhr.status,
+            statusText: xhr.statusText,
+            data,
+          });
+        });
+        xhr.addEventListener("error", () => reject(new Error("网络连接失败，请检查服务是否仍在运行。")));
+        xhr.send(form);
+      });
+    }
+
     async function loadStatus() {
       const res = await fetch("/api/status");
       const data = await res.json();
@@ -602,7 +856,7 @@
       await recState.ctx.close();
       recState = null;
 
-      audioSelectionVersion++;
+      resetAudioAnalysis();
       currentBlob = blob;
       useDemoSample = false;
       mainPlayer.src = URL.createObjectURL(blob);
@@ -634,7 +888,7 @@
 
     async function handleAudioFile(f) {
       if (!f) return;
-      const selection = ++audioSelectionVersion;
+      const selection = resetAudioAnalysis();
       currentBlob = null;
       document.getElementById("clearFileBtn").disabled = false;
       useDemoSample = false;
@@ -686,13 +940,9 @@
     });
 
     document.getElementById("clearFileBtn").addEventListener("click", () => {
-      audioSelectionVersion++;
+      resetAudioAnalysis();
       currentBlob = null;
       useDemoSample = false;
-      currentStep1 = null;
-      userCorrections = [];
-      step2Card.classList.add("hidden");
-      step3Card.classList.add("hidden");
       document.getElementById("fileInput").value = "";
       mainPlayer.removeAttribute("src");
       mainPlayer.load();
@@ -704,7 +954,7 @@
     });
 
     document.getElementById("demoBtn").addEventListener("click", () => {
-      audioSelectionVersion++;
+      resetAudioAnalysis();
       useDemoSample = true;
       currentBlob = null;
       mainPlayer.src = "/sample-audio/eng_demo";
@@ -716,6 +966,7 @@
 
     step1Btn.addEventListener("click", async () => {
       const selection = audioSelectionVersion;
+      if (step1Btn.disabled || (!useDemoSample && !currentBlob)) return;
       const targetMinVal = Number(document.getElementById("targetMin").value);
       if (!targetMinVal || targetMinVal <= 0) {
         alert(window.PresentaCoachI18n?.t("「目标时长（分钟）」为必选项，请填写或点选一个大于 0 的时长！") || "「目标时长（分钟）」为必选项，请填写或点选一个大于 0 的时长！");
@@ -723,9 +974,19 @@
         return;
       }
       step1Btn.disabled = true;
+      currentStep1 = null;
+      closeRetryModal();
       step2Card.classList.add("hidden");
       step3Card.classList.add("hidden");
       setStatus("正在进行本地声学体检 + ASR 转写，请稍候...");
+      const job = beginProcessing({
+        stage: useDemoSample ? "analysis" : "transfer",
+        stages: {
+          ...(useDemoSample ? {} : { transfer: ["上传录音", "正在上传练习录音。"] }),
+          analysis: ["语音转写与声学分析", "正在处理录音，较长的录音可能需要多等一会儿。"],
+          result: ["整理转写结果", "正在整理逐句转写与需要你确认的片段。"],
+        },
+      });
 
       const form = new FormData();
       form.append("topic", document.getElementById("topic").value.trim());
@@ -740,22 +1001,33 @@
       }
 
       try {
-        const res = await fetch("/api/step1_transcribe", { method: "POST", body: form });
-        const data = await res.json();
-        if (selection !== audioSelectionVersion) return;
-        if (!res.ok) throw new Error(data.error || res.statusText);
+        const result = await postFormWithProgress(
+          "/api/step1_transcribe",
+          form,
+          {
+            onProgress: (ratio) => setUploadProgress(job, ratio),
+            onUploaded: () => setProcessingStage(job, "analysis"),
+          },
+        );
+        const data = result.data;
+        if (job !== processingJob) return;
+        if (!result.ok) throw new Error(data.error || result.statusText);
         currentStep1 = data;
         userCorrections = [];
         renderStep2(data);
+        step2Btn.disabled = false;
+        finishProcessing(job, "转写完成，可以核对逐字稿。");
         setStatus("第 1 步完成，请核对黄色存疑句后继续。");
       } catch (err) {
-        if (selection === audioSelectionVersion) setStatus("第 1 步出错：" + err.message);
+        if (job !== processingJob) return;
+        finishProcessing(job, err.message, true);
+        setStatus("第 1 步出错：" + err.message);
       } finally {
         if (selection === audioSelectionVersion) step1Btn.disabled = false;
       }
     });
 
-    function renderStep2(data) {
+    function renderStep2(data, transcript = data.asr.raw_transcript || "") {
       const ac = data.acoustics;
       document.getElementById("acousticsPreview").innerHTML =
         `<strong>本地声学体检结果（真实计算）：</strong>总时长 ${ac.duration_s}s · 有效发声 ${ac.speech_s}s（占比 ${Math.round(ac.speech_ratio*100)}%）· ` +
@@ -768,30 +1040,57 @@
       segs.forEach((seg, idx) => {
         const div = document.createElement("div");
         div.className = "seg-box" + (seg.uncertain ? " uncertain" : "");
-        let html = `<div><strong>[${seg.start_s}s – ${seg.end_s}s]</strong> ${seg.text}</div>`;
+        let html = `<div><strong>[${escHtml(String(seg.start_s ?? "—"))}s – ${escHtml(String(seg.end_s ?? "—"))}s]</strong> ${escHtml(seg.text)}</div>`;
         if (seg.uncertain) {
-          html += `<div class="sub" style="margin-top:4px;">存疑原因：${seg.reason || "识别置信度偏低"}</div>`;
+          html += `<div class="sub" style="margin-top:4px;">存疑原因：${escHtml(seg.reason || "识别置信度偏低")}</div>`;
           html += `<div style="margin-top:6px;">`;
           (seg.candidates || []).forEach((cand) => {
-            html += `<button type="button" class="cand-btn" data-idx="${idx}" data-cand="${cand.replace(/"/g, '&quot;')}">采用：${cand}</button>`;
+            html += `<button type="button" class="cand-btn" data-idx="${idx}" data-cand="${escHtml(cand)}">采用：${escHtml(cand)}</button>`;
           });
           html += `</div>`;
+          const start = Number(seg.start_s ?? NaN);
+          const end = Number(seg.end_s ?? NaN);
+          const duration = Number(ac.duration_s);
+          const canSlice = data.audio_id && Number.isFinite(start) && Number.isFinite(end) &&
+            start >= 0 && end > start && end <= duration;
+          if (canSlice) {
+            const sliceUrl = `/slice-audio?file=${encodeURIComponent(data.audio_id)}&start=${Math.max(0, start - 0.15)}&end=${Math.min(duration, end + 0.25)}`;
+            html += `<div class="sub">原声片段（参考）</div><audio controls preload="none" src="${escHtml(sliceUrl)}"></audio>`;
+          }
+          if (data.audio_url) {
+            html += `<button type="button" class="mini-btn" data-transcript-audio="${escHtml(data.audio_url)}">🎙️ 听整段原录音</button>`;
+          }
         }
         div.innerHTML = html;
         container.appendChild(div);
       });
 
-      document.getElementById("confirmedText").value = data.asr.raw_transcript || "";
+      const confirmed = document.getElementById("confirmedText");
+      confirmed.value = transcript;
+      container.querySelectorAll("[data-transcript-audio]").forEach(btn =>
+        btn.addEventListener("click", () => playUrl(btn.dataset.transcriptAudio))
+      );
       container.querySelectorAll(".cand-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           const idx = Number(btn.getAttribute("data-idx"));
           const cand = btn.getAttribute("data-cand");
           const origSeg = segs[idx];
+          const original = origSeg.text || "";
+          const current = confirmed.value;
+          const alreadySegmented = current === segs.map(s => s.text).join(" ");
+          const start = alreadySegmented
+            ? segs.slice(0, idx).reduce((offset, s) => offset + s.text.length + 1, 0)
+            : current.indexOf(original);
+          const end = start + original.length;
+          if (!original || start < 0 || (!alreadySegmented && current.indexOf(original, end) >= 0)) {
+            setStatus("无法唯一定位存疑句，请在逐字稿中手动修改。");
+            confirmed.focus();
+            return;
+          }
           userCorrections.push({ from: origSeg.text, to: cand });
           segs[idx].text = cand;
           segs[idx].uncertain = false;
-          document.getElementById("confirmedText").value = segs.map(s => s.text).join(" ");
-          renderStep2(data);
+          renderStep2(data, current.slice(0, start) + cand + current.slice(end));
         });
       });
 
@@ -880,12 +1179,18 @@
       if (button) playReportTts(button);
     });
 
-    document.getElementById("step2Btn").addEventListener("click", async () => {
-      if (!currentStep1) return;
+    step2Btn.addEventListener("click", async () => {
+      if (!currentStep1 || step2Btn.disabled) return;
       const analyzedAudio = currentStep1;
-      const btn = document.getElementById("step2Btn");
-      btn.disabled = true;
+      step2Btn.disabled = true;
       setStatus("正在调用 Audio-LLM 直听原音频并生成诊断报告...");
+      const job = beginProcessing({
+        stage: "analysis",
+        stages: {
+          analysis: ["Audio-LLM 直听分析", "正在生成诊断报告，可收起窗口继续等待。"],
+          result: ["生成诊断报告", "正在整理评分、改稿、原声证据与标准示范。"],
+        },
+      });
 
       generatedReportVoice = document.getElementById("ttsVoice").value;
       reportVoice = generatedReportVoice;
@@ -916,14 +1221,17 @@
           body: JSON.stringify(payload),
         });
         const report = await res.json();
-        if (currentStep1 !== analyzedAudio) return;
+        if (job !== processingJob) return;
         if (!res.ok) throw new Error(report.error || res.statusText);
         renderStep3(report);
+        finishProcessing(job, "诊断报告已生成。");
         setStatus("诊断报告已生成！");
       } catch (err) {
-        if (currentStep1 === analyzedAudio) setStatus("生成报告出错：" + err.message);
+        if (job !== processingJob) return;
+        finishProcessing(job, err.message, true);
+        setStatus("生成报告出错：" + err.message);
       } finally {
-        btn.disabled = false;
+        if (currentStep1 === analyzedAudio) step2Btn.disabled = false;
       }
     });
 
@@ -1100,8 +1408,8 @@
 
     function formatSpokenMarkup(raw) {
       let safe = escHtml(raw || "");
-      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<span class="stress-word">$1</span>');
       safe = safe.replace(/\s*\/\s*/g, '<span class="pause-slash"> / </span>');
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<span class="stress-word">$1</span>');
       return safe;
     }
 
@@ -1305,6 +1613,7 @@
     }
 
     function renderStep3(r) {
+      closeRetryModal();
       renderScoreOverview(r);
       renderScoreEvidence(r);
 
@@ -1367,13 +1676,15 @@
       }).join("") || "<p class='sub'>暂未发现明显发音可疑词。</p>";
 
       // Delivery yellow flags
+      window.__deliveryFlags = r.delivery_flags || [];
       const delEl = document.getElementById("deliveryFlags");
-      delEl.innerHTML = (r.delivery_flags || []).map((d) => {
+      delEl.innerHTML = (r.delivery_flags || []).map((d, idx) => {
         return `<div class="phrase-yellow">
           <div><strong>建议重音与断句：</strong>${formatSpokenMarkup(d.suggested_break || d.phrase)}</div>
           <div class="sub">${d.orig_slice_url ? `[${d.start_s}s – ${d.end_s}s] ` : ""}${escHtml(d.issue)}</div>
           ${deliveryPlaybackButton(d)}
           ${reportTtsButton(d.suggested_break || d.phrase, "听示范断句", d.tts)}
+          <button type="button" class="mini-btn" onclick="openRetryModal(${idx})">🎤 重录这句再评</button>
         </div>`;
       }).join("") || "<p class='sub'>没有额外的断句建议。</p>";
 
@@ -1381,6 +1692,7 @@
       document.getElementById("acousticDetail").innerHTML =
         `<div>总时长：<strong>${ac.duration_s}s</strong> | 实测语速：<strong>${ac.actual_wpm ?? "—"} 词/分</strong>（纯说话时 ${ac.articulation_wpm ?? "—"} 词/分）</div>` +
         `<div>F0 音高均值：<strong>${ac.f0_mean_hz ?? "—"} Hz</strong> | 起伏标准差：<strong>${ac.f0_std_hz ?? "—"} Hz</strong></div>` +
+        (ac.quality_note ? `<div class="sub">${escHtml(ac.quality_note)}</div>` : "") +
         `<div class="sub" style="margin-top:4px;">${escHtml(ac.tone_note || "")}</div>` +
         `<div class="sub" style="margin-top:4px;">检出停顿（≥0.55s）：${escHtml(pauseText)}</div>`;
 
@@ -1400,23 +1712,236 @@
       step3Card.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
+    // ---- 单句重录再评 ----
+    let retryTargetText = "";
+    let retryBlob = null;
+    let retryRevision = 0;
+    const retryOverlay = document.getElementById("retryOverlay");
+    const retrySubmitBtn = document.getElementById("retrySubmitBtn");
+    const retryResult = document.getElementById("retryResult");
+
+    function resetRetryFile() {
+      retryRevision++;
+      retryBlob = null;
+      document.getElementById("retryFileInput").value = "";
+      document.getElementById("retryHint").textContent = "尚未选择音频。";
+      retrySubmitBtn.disabled = true;
+      retrySubmitBtn.textContent = "提交再评";
+      document.getElementById("retryClearBtn").disabled = true;
+      retryResult.innerHTML = "";
+    }
+
+    function openRetryModal(idx) {
+      const d = (window.__deliveryFlags || [])[idx];
+      if (!d || retryOverlay.open) return;
+      retryTargetText = (d.suggested_break || d.phrase || "").trim();
+      if (!retryTargetText) return;
+      resetRetryFile();
+      document.getElementById("retryTarget").innerHTML = formatSpokenMarkup(retryTargetText);
+      const demoBtn = document.getElementById("retryDemoBtn");
+      demoBtn.dataset.reportTts = retryTargetText;
+      demoBtn.dataset.ttsUrl = d.tts?.ok ? d.tts.url : "";
+      retryOverlay.showModal();
+    }
+
+    function closeRetryModal() {
+      if (!retryOverlay.open) return;
+      resetRetryFile();
+      retryOverlay.close();
+    }
+
+    document.getElementById("retryCloseBtn").addEventListener("click", closeRetryModal);
+    retryOverlay.addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) closeRetryModal();
+    });
+    retryOverlay.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      closeRetryModal();
+    });
+
+    async function handleRetryFile(f) {
+      if (!f || !retryOverlay.open) return;
+      const revision = ++retryRevision;
+      retryBlob = null;
+      retrySubmitBtn.disabled = true;
+      retrySubmitBtn.textContent = "提交再评";
+      retryResult.innerHTML = "";
+      document.getElementById("retryClearBtn").disabled = false;
+      if (f.name.toLowerCase().endsWith(".wav")) {
+        retryBlob = f;
+        document.getElementById("retryHint").textContent = "已载入：" + f.name;
+        retrySubmitBtn.disabled = false;
+        return;
+      }
+      document.getElementById("retryHint").textContent = "正在浏览器本地转换为 16 kHz WAV…";
+      try {
+        const converted = await convertFileToWav16k(f);
+        if (revision !== retryRevision) return;
+        retryBlob = converted;
+        document.getElementById("retryHint").textContent = "已自动转为 WAV：" + retryBlob.name;
+        retrySubmitBtn.disabled = false;
+      } catch (err) {
+        if (revision !== retryRevision) return;
+        document.getElementById("retryHint").textContent = "该音频格式无法在浏览器解码：" + err.message;
+      }
+    }
+
+    document.getElementById("retryFileInput").addEventListener("change", (e) => handleRetryFile(e.target.files[0]));
+    const retryDropZone = document.getElementById("retryDropZone");
+    ["dragenter", "dragover"].forEach((evt) => {
+      retryDropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation(); retryDropZone.classList.add("drag-over");
+      });
+    });
+    ["dragleave", "drop"].forEach((evt) => {
+      retryDropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation(); retryDropZone.classList.remove("drag-over");
+      });
+    });
+    retryDropZone.addEventListener("drop", (e) => {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleRetryFile(f);
+    });
+    retryDropZone.addEventListener("click", (e) => {
+      if (e.target !== document.getElementById("retryFileInput")) document.getElementById("retryFileInput").click();
+    });
+    document.getElementById("retryClearBtn").addEventListener("click", resetRetryFile);
+
+    retrySubmitBtn.addEventListener("click", async () => {
+      if (!retryBlob || !retryTargetText) return;
+      const revision = retryRevision;
+      retrySubmitBtn.disabled = true;
+      retrySubmitBtn.textContent = "正在评估…";
+      retryResult.innerHTML = "<p class='sub'>正在转写并评价这一句…</p>";
+      try {
+        const form = new FormData();
+        form.append("target", retryTargetText.replaceAll("**", "").replaceAll("/", " "));
+        form.append("audio", retryBlob, retryBlob.name || "sentence.wav");
+        const res = await fetch("/api/retry_sentence", { method: "POST", body: form });
+        const data = await res.json();
+        if (revision !== retryRevision) return;
+        if (!res.ok) throw new Error(data.error || res.statusText);
+        const similarity = Number.isFinite(data.similarity) ? `${Math.round(data.similarity * 100)}%` : "—";
+        retryResult.innerHTML = `
+          <div><strong>系统再评：</strong>${escHtml(data.verdict)}</div>
+          <div class="sub" style="margin-top:6px;">识别到：${escHtml(data.heard || "（无）")}</div>
+          <div class="sub"><span>用词相似度</span> ${similarity} · ${escHtml(data.pace_note || "")}</div>`;
+      } catch (err) {
+        if (revision === retryRevision) {
+          retryResult.innerHTML = `<span style="color:var(--red-ink);">评估失败：${escHtml(err.message)}</span>`;
+        }
+      } finally {
+        if (revision === retryRevision) {
+          retrySubmitBtn.disabled = false;
+          retrySubmitBtn.textContent = "提交再评";
+        }
+      }
+    });
+
     document.getElementById("retryBtn").addEventListener("click", () => {
-      audioSelectionVersion++;
+      resetAudioAnalysis();
       currentBlob = null;
       useDemoSample = false;
-      currentStep1 = null;
-      userCorrections = [];
       mainPlayer.removeAttribute("src");
       mainPlayer.load();
       document.getElementById("fileInput").value = "";
       step1Btn.disabled = true;
       document.getElementById("clearFileBtn").disabled = true;
-      step2Card.classList.add("hidden");
-      step3Card.classList.add("hidden");
       audioHint.textContent = "已保留你的时长、语速、风格和 PPT 设置，请直接开始新一轮录音！";
       setStatus("准备就绪，可开始第 2 遍练习录音。");
       document.getElementById("step1Card").scrollIntoView({ behavior: "smooth", block: "start" });
     });
+
+    const homeView = document.getElementById("homeView");
+    const workspaceView = document.getElementById("workspaceView");
+    const pointerScene = document.getElementById("pointerScene");
+    const homeVisual = pointerScene?.querySelector(".home-visual");
+
+    function setWorkspaceVisible(visible, targetId = "") {
+      homeView?.classList.toggle("hidden", visible);
+      workspaceView?.classList.toggle("hidden", !visible);
+      document.body.classList.toggle("is-home", !visible);
+      document.querySelectorAll("[data-home-link]").forEach((link) => {
+        link.classList.toggle("is-active", !visible);
+      });
+      document.querySelectorAll(".coach-nav [data-step-link]").forEach((link) => {
+        link.classList.toggle("is-active", visible && link.dataset.stepLink === (targetId.match(/\d/)?.[0] || "1"));
+      });
+      requestAnimationFrame(() => {
+        if (visible && targetId) {
+          document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        } else if (!visible) {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+      });
+    }
+
+    document.querySelectorAll("[data-home-link]").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        setWorkspaceVisible(false);
+      });
+    });
+
+    document.getElementById("startPracticeBtn")?.addEventListener("click", () => {
+      setWorkspaceVisible(true, "step1Card");
+    });
+
+    document.getElementById("backHomeBtn")?.addEventListener("click", () => {
+      setWorkspaceVisible(false);
+    });
+
+    document.querySelectorAll(".coach-nav [data-step-link]").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        setWorkspaceVisible(true, link.getAttribute("href").slice(1));
+      });
+    });
+
+    if (pointerScene && homeVisual) {
+      let pointerFrame = 0;
+      let lastPointerEvent = null;
+
+      const updatePointerScene = () => {
+        pointerFrame = 0;
+        if (!lastPointerEvent) return;
+        const sceneRect = pointerScene.getBoundingClientRect();
+        const visualRect = homeVisual.getBoundingClientRect();
+        const x = Math.max(0, Math.min(1, (lastPointerEvent.clientX - sceneRect.left) / sceneRect.width));
+        const y = Math.max(0, Math.min(1, (lastPointerEvent.clientY - sceneRect.top) / sceneRect.height));
+        const visualX = Math.max(0, Math.min(1, (lastPointerEvent.clientX - visualRect.left) / visualRect.width));
+        const visualY = Math.max(0, Math.min(1, (lastPointerEvent.clientY - visualRect.top) / visualRect.height));
+        pointerScene.style.setProperty("--pointer-x", `${(x * 100).toFixed(2)}%`);
+        pointerScene.style.setProperty("--pointer-y", `${(y * 100).toFixed(2)}%`);
+        pointerScene.style.setProperty("--shift-x", `${((x - 0.5) * 12).toFixed(2)}px`);
+        pointerScene.style.setProperty("--shift-y", `${((y - 0.5) * 10).toFixed(2)}px`);
+        pointerScene.style.setProperty("--wave-boost", (0.9 + (1 - y) * 0.3).toFixed(3));
+        homeVisual.style.setProperty("--visual-x", `${(visualX * 100).toFixed(2)}%`);
+        homeVisual.style.setProperty("--visual-y", `${(visualY * 100).toFixed(2)}%`);
+        pointerScene.classList.add("pointer-active");
+      };
+
+      pointerScene.addEventListener("pointermove", (event) => {
+        lastPointerEvent = event;
+        if (!pointerFrame) pointerFrame = requestAnimationFrame(updatePointerScene);
+      });
+
+      pointerScene.addEventListener("pointerleave", () => {
+        lastPointerEvent = null;
+        pointerScene.classList.remove("pointer-active");
+        pointerScene.style.setProperty("--pointer-x", "50%");
+        pointerScene.style.setProperty("--pointer-y", "50%");
+        pointerScene.style.setProperty("--shift-x", "0px");
+        pointerScene.style.setProperty("--shift-y", "0px");
+        pointerScene.style.setProperty("--wave-boost", "1");
+        homeVisual.style.setProperty("--visual-x", "50%");
+        homeVisual.style.setProperty("--visual-y", "50%");
+      });
+    }
+
+    if (["step1Card", "step2Card", "step3Card"].includes(location.hash.slice(1))) {
+      setWorkspaceVisible(true, location.hash.slice(1));
+    }
   </script>
 </body>
 </html>

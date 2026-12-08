@@ -1,8 +1,8 @@
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from cloud_clients import step2_analyze_with_audio_llm
+from config import MIDTERM_ENG_SAMPLE
 from scoring import apply_scores, pace_verdict
 
 
@@ -90,9 +90,9 @@ class ScoringTests(unittest.TestCase):
             "speech_ratio": 0.71,
             "long_pause_count": 1,
         }
-        with patch("cloud_clients.get_api_key", return_value=""):
-            report = step2_analyze_with_audio_llm(
-                wav_path=Path("demo.wav"),
+        def analyze(wav_path):
+            return step2_analyze_with_audio_llm(
+                wav_path=wav_path,
                 acoustics=acoustics,
                 raw_transcript=transcript,
                 confirmed_transcript=transcript,
@@ -104,7 +104,13 @@ class ScoringTests(unittest.TestCase):
                 keywords="",
                 target_speed="自然适中",
             )
+        with patch("cloud_clients.get_api_key", return_value=""):
+            report = analyze(MIDTERM_ENG_SAMPLE)
+            custom = analyze(MIDTERM_ENG_SAMPLE.with_name("user-upload.wav"))
         self.assertEqual(report["scoring"]["source"], "offline_demo_rubric")
         self.assertEqual(set(report["scoring"]["structure"]), {"focus", "flow", "development"})
         self.assertTrue(all(isinstance(item["points"], int) for item in report["scoring"]["structure"].values()))
         self.assertIsNotNone(report["scores"]["structure_score"])
+        self.assertEqual(custom["scoring"]["source"], "local_measurements")
+        self.assertIsNone(custom["scores"]["clarity_score"])
+        self.assertIsNone(custom["scores"]["structure_score"])
