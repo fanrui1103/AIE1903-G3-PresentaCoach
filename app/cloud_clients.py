@@ -17,11 +17,17 @@ import soundfile as sf
 
 from config import MIDTERM_ENG_SAMPLE, RESULTS_DIR, STEP_CACHE_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
 from pronunciation_watch import pronunciation_watch
-from scoring import RUBRIC_INSTRUCTIONS, RUBRIC_VERSION, apply_scores
+from scoring import (
+    RUBRIC_INSTRUCTIONS,
+    RUBRIC_VERSION,
+    apply_scores,
+    delivery_facts_note,
+    ground_delivery_critique,
+)
 
 
-STEP_PROMPT_VERSION = "5"
-STEP2_PROMPT_VERSION = "11"
+STEP_PROMPT_VERSION = "7"
+STEP2_PROMPT_VERSION = "16"
 logger = logging.getLogger(__name__)
 
 
@@ -301,6 +307,291 @@ def _realign_segments_to_acoustics(segments: list[dict], acoustics: dict) -> lis
     return segments
 
 
+_WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
+_FILLER_WORDS = {"ah", "eh", "er", "erm", "hm", "hmm", "mm", "uh", "uhh", "um", "umm"}
+
+
+def _spoken_words(text: str) -> list[str]:
+    return _WORD_RE.findall(str(text or ""))
+
+
+def _similar_word(left: str, right: str) -> bool:
+    """Treat improve/improves as the same spoken restart, not two different words."""
+    a, b = left.casefold(), right.casefold()
+    if a == b:
+        return True
+    if min(len(a), len(b)) < 4:
+        return False
+    longer, shorter = (a, b) if len(a) >= len(b) else (b, a)
+    extra = longer[len(shorter):]
+    return longer.startswith(shorter) and extra in {"s", "es", "ed", "d", "ing"}
+
+
+def _blocks_similar(left: list[str], right: list[str]) -> bool:
+    return len(left) == len(right) and all(_similar_word(a, b) for a, b in zip(left, right))
+
+
+def _repeat_span(words: list[str]) -> tuple[int, int, int] | None:
+    """Return (start, size, count) for the first consecutive repeated 1–3 word group."""
+    n = len(words)
+    for size in (3, 2, 1):
+        start = 0
+        while start + 2 * size <= n:
+            block = words[start:start + size]
+            count = 1
+            cursor = start + size
+            while cursor + size <= n and _blocks_similar(words[cursor:cursor + size], block):
+                count += 1
+                cursor += size
+            if count >= 2 and any(word.casefold() not in _FILLER_WORDS for word in block):
+                return start, size, count
+            start += 1
+    return None
+
+
+def _has_repeated_words(text: str) -> bool:
+    return _repeat_span(_spoken_words(text)) is not None
+
+
+def _apply_keep_mask(text: str, keep: list[bool]) -> str:
+    spans = [(m.start(), m.end()) for m in _WORD_RE.finditer(text)]
+    if len(spans) != len(keep):
+        return text
+    parts: list[str] = []
+    last = 0
+    for i, (start, end) in enumerate(spans):
+        if keep[i]:
+            parts.append(text[last:end])
+            last = end
+        else:
+            last = end
+    parts.append(text[last:])
+    out = "".join(parts)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    out = re.sub(r"\s+,", ",", out)
+    out = re.sub(r",\s*,+", ",", out)
+    out = re.sub(r"\s+([.!?])", r"\1", out)
+    return out.strip(" ,")
+
+
+def _collapse_spoken_repeats(text: str) -> str:
+    cleaned = str(text or "").strip()
+    for _ in range(6):
+        words = _spoken_words(cleaned)
+        span = _repeat_span(words)
+        if not span:
+            return cleaned
+        start, size, count = span
+        keep = [True] * len(words)
+        for i in range(start, start + size * (count - 1)):
+            keep[i] = False
+        nxt = _apply_keep_mask(cleaned, keep)
+        if nxt == cleaned:
+            return cleaned
+        cleaned = nxt
+    return cleaned
+
+
+def _stumble_marks(text: str) -> dict:
+    words = _spoken_words(text)
+    lowered = [w.casefold() for w in words]
+    fillers = [w for w in lowered if w in _FILLER_WORDS]
+    span = _repeat_span(words)
+    if span:
+        start, size, count = span
+        heard = " ".join(words[start:start + size * count])
+        clean = _collapse_spoken_repeats(text)
+        return {
+            "repeat": True,
+            "repeat_phrase": heard,
+            "repeat_fix": clean if _norm_text(clean) != _norm_text(text) else "",
+            "repeat_reason": f"卡壳重复了 {count} 次：{heard}",
+        }
+    if len(fillers) >= 2:
+        return {
+            "repeat": False,
+            "filler": True,
+            "repeat_phrase": " ".join(fillers[:3]),
+            "repeat_fix": "",
+            "repeat_reason": "出现多次犹豫词：" + ", ".join(fillers[:4]),
+        }
+    return {"repeat": False, "filler": False, "repeat_phrase": "", "repeat_fix": "", "repeat_reason": ""}
+
+
+def _finalize_segment(seg: dict) -> dict:
+    """Keep one actually cleaned suggestion; drop copies of the original."""
+    item = dict(seg or {})
+    text = str(item.get("text") or "").strip()
+    item["text"] = text
+    item.update(_stumble_marks(text))
+    local_fix = str(item.get("repeat_fix") or "").strip()
+    omni_fix = str(item.get("fix") or "").strip()
+    seen: set[str] = set()
+    candidates: list[str] = []
+    raw_list = list(item.get("candidates") or [])
+    if omni_fix:
+        raw_list.append(omni_fix)
+    if local_fix:
+        raw_list.insert(0, local_fix)
+    orig_n = _norm_text(text)
+    for raw in raw_list:
+        if not isinstance(raw, str):
+            continue
+        cand = raw.strip()
+        key = _norm_text(cand)
+        if not cand or key == orig_n or key in seen:
+            continue
+        if item.get("repeat") and _has_repeated_words(cand):
+            continue
+        seen.add(key)
+        candidates.append(cand)
+    item["candidates"] = candidates[:1]
+    if item["candidates"] and not item.get("repeat_fix"):
+        item["repeat_fix"] = item["candidates"][0]
+    if item.get("repeat"):
+        item["uncertain"] = False
+        if item.get("repeat_reason"):
+            item["reason"] = item["repeat_reason"]
+    return item
+
+
+def _finalize_asr_result(result: dict) -> dict:
+    payload = dict(result or {})
+    payload["segments"] = [_finalize_segment(seg) for seg in (payload.get("segments") or []) if isinstance(seg, dict)]
+    return payload
+
+
+def _split_verbatim_sentences(transcript: str) -> list[str]:
+    text = " ".join(str(transcript or "").split())
+    if not text:
+        return []
+    parts = re.findall(r".+?(?:[.!?](?=(?:\s|$))|$)", text)
+    sentences = [" ".join(part.split()) for part in parts if part.strip()]
+    return sentences or [text]
+
+
+def _token_spans(text: str) -> list[tuple[str, int, int]]:
+    return [(m.group(0).casefold(), m.start(), m.end()) for m in _WORD_RE.finditer(text)]
+
+
+def _best_verbatim_window(tokens: list[tuple[str, int, int]], needle: list[str]) -> tuple[int, int] | None:
+    if not tokens or not needle:
+        return None
+    hay = [tok[0] for tok in tokens]
+    n, m = len(hay), len(needle)
+    best = None
+    best_score = -1
+    for start in range(n):
+        matched = 0
+        j = 0
+        k = start
+        extra = 0
+        while k < n and j < m and extra <= 4:
+            if hay[k] == needle[j]:
+                matched += 1
+                j += 1
+                k += 1
+                continue
+            extra += 1
+            k += 1
+        if matched < max(2, int(m * 0.6)):
+            continue
+        end = max(start + 1, k)
+        score = matched * 10 - extra - abs(end - start - m)
+        if score > best_score:
+            best_score = score
+            best = (start, end)
+    return best
+
+
+def _restore_verbatim_segments(verbatim: str, segments: list[dict]) -> list[dict]:
+    """Keep Omni timestamps, but put the actual spoken wording back into each card."""
+    text = str(verbatim or "").strip()
+    if not text:
+        return segments
+    tokens = _token_spans(text)
+    if not tokens:
+        return segments
+
+    restored: list[dict] = []
+    cursor = 0
+    usable = [seg for seg in segments if isinstance(seg, dict)]
+    if not usable:
+        usable = [{}]
+    for i, seg in enumerate(usable):
+        needle = [w.casefold() for w in _spoken_words(seg.get("text") or "")]
+        window = _best_verbatim_window(tokens[cursor:], needle) if needle else None
+        if window:
+            start_idx = cursor + window[0]
+            end_idx = cursor + window[1]
+            if i == len(usable) - 1:
+                end_idx = len(tokens)
+            start_char = tokens[start_idx][1]
+            end_char = tokens[min(len(tokens), end_idx) - 1][2]
+            spoken = text[start_char:end_char].strip()
+            cursor = end_idx
+        else:
+            spoken = str(seg.get("text") or "").strip()
+        item = dict(seg)
+        item["id"] = i
+        item["text"] = spoken or str(seg.get("text") or "").strip()
+        item["uncertain"] = bool(seg.get("uncertain"))
+        item["candidates"] = list(seg.get("candidates") or [])
+        item["reason"] = seg.get("reason") or ""
+        if seg.get("fix"):
+            item["fix"] = seg.get("fix")
+        restored.append(item)
+
+    if restored and cursor < len(tokens):
+        leftover = text[tokens[cursor][1]:].strip()
+        if leftover:
+            restored[-1]["text"] = (restored[-1]["text"] + " " + leftover).strip()
+    if not restored:
+        for i, sentence in enumerate(_split_verbatim_sentences(text)):
+            restored.append({
+                "id": i,
+                "start_s": None,
+                "end_s": None,
+                "text": sentence,
+                "uncertain": False,
+                "candidates": [],
+                "reason": "",
+            })
+    return [_finalize_segment(item) for item in restored]
+
+
+def _duration_coaching_note(acoustics: dict, target_minutes: float, locale: str = "zh-Hans") -> str:
+    duration = float(acoustics.get("duration_s") or 0.0)
+    target_seconds = float(target_minutes or 0.0) * 60.0
+    if target_seconds <= 0 or duration <= 0:
+        return ""
+    ratio = duration / target_seconds
+    if locale == "en":
+        if ratio < 0.6:
+            return (
+                f"DURATION RULE: this take is {duration:.0f}s against a {target_minutes:g}-minute target. "
+                "It is SHORT, not overtime. Do NOT tell the speaker to compress, cut content, or speed up "
+                "to finish on time. Advise adding material or lowering the target duration."
+            )
+        if ratio > 1.15:
+            return (
+                f"DURATION RULE: this take is {duration:.0f}s and exceeds the {target_minutes:g}-minute target. "
+                "Recommend tightening only the overtime portion."
+            )
+        return f"DURATION RULE: this take is {duration:.0f}s, close to the {target_minutes:g}-minute target."
+    if ratio < 0.6:
+        return (
+            f"时长硬约束：本次 {duration:.0f} 秒，目标 {target_minutes:g} 分钟，属于内容偏短，不是超时。"
+            "禁止说‘压缩时间/加快才能讲完/5分钟内讲不完’。应建议补充例子或把目标时长改短。"
+        )
+    if ratio > 1.15:
+        return (
+            f"时长硬约束：本次 {duration:.0f} 秒，已超过目标 {target_minutes:g} 分钟。"
+            "只建议压缩超出的部分，不要把语速慢和超时混为一谈。"
+        )
+    return f"时长硬约束：本次 {duration:.0f} 秒，接近目标 {target_minutes:g} 分钟。"
+
+
 def _norm_text(s: str) -> str:
     return " ".join(str(s or "").lower().split())
 
@@ -395,13 +686,13 @@ def step1_transcribe_and_check(
     if not api_key:
         # Local demo fallback when no API key is configured yet.
         dur = acoustics.get("duration_s", 0.0)
-        return {
+        return _finalize_asr_result({
             "mode": "local_demo_no_key",
             "model_used": "offline-demo (configure .env DASHSCOPE_API_KEY for live cloud ASR)",
             "raw_transcript": (
                 "Hello everyone, today I want to talk about our smart speech project. "
                 "Uh, first we build a local server and use a very big mold to check the audio. "
-                "Then we compare different results and show why our design works."
+                "Then we compare compare different results and show why our design works."
             ),
             "segments": [
                 {
@@ -427,18 +718,24 @@ def step1_transcribe_and_check(
                         "en": "“mold” may be a misheard “model” caused by the ending or connected speech.",
                         "zh-Hant": "「mold」疑似因尾音或連讀導致辨識偏差（結合語境推測為 model）。",
                     }.get(locale, "“mold”疑似因尾音/连读导致识别偏差（结合语境推测为 model）。"),
+                    "repeat": False,
+                    "filler": False,
+                    "repeat_phrase": "",
+                    "repeat_fix": "",
+                    "repeat_reason": "",
                 },
                 {
                     "id": 2,
                     "start_s": round(min(dur, max(3.0, dur * 0.72)), 2),
                     "end_s": round(dur, 2),
-                    "text": "Then we compare different results and show why our design works.",
+                    "text": "Then we compare compare different results and show why our design works.",
                     "uncertain": False,
                     "candidates": [],
                     "reason": "",
+                    **_stumble_marks("Then we compare compare different results and show why our design works."),
                 },
             ],
-        }
+        })
 
     audio_hash = _file_sha256(wav_path)
     cache_path = _step_cache_path(
@@ -460,7 +757,7 @@ def step1_transcribe_and_check(
     cached = _step_cache_load(cache_path)
     if cached is not None:
         cached["mode"] = "cached"
-        return cached
+        return _finalize_asr_result(cached)
 
     # Live DashScope Step 1A: dedicated ASR call (audio-only user message required by qwen3-asr-flash)
     audio_b64 = _encode_wav_b64(wav_path)
@@ -487,14 +784,16 @@ def step1_transcribe_and_check(
         f"Measured audio duration: {acoustics.get('duration_s')} s\n"
         f"Verbatim ASR transcript: {verbatim_text}\n\n"
         "Tasks:\n"
-        "1. Split the verbatim transcript into 1 to 8 natural sentence segments with approximate start_s and end_s timestamps within [0, duration].\n"
-        "2. Listen to the audio and check against the transcript and keywords. Flag at most 1 to 3 segments (uncertain: true) ONLY if a word sounds unclear, ambiguous, or possibly misheard; if everything is crystal clear, keep all segments uncertain: false.\n"
-        "3. For any uncertain segment, provide 2 plausible intended English interpretations in `candidates` "
-        f"and a short {_explanation_language(locale)} `reason`.\n\n"
+        "1. Split the verbatim transcript into sentence segments with approximate start_s and end_s timestamps within [0, duration].\n"
+        "2. Copy each segment `text` as an EXACT substring of the verbatim transcript. Keep repeated words, fillers (uh/um), and restarts. Never tidy 'we expect we expect' into 'we expect'.\n"
+        "3. Listen to the audio and check against the transcript and keywords. Flag at most 1 to 3 segments (uncertain: true) ONLY if a word sounds unclear, ambiguous, or possibly misheard. Do NOT flag grammar slips, self-corrections, or repeats as uncertain.\n"
+        "4. If the speaker stumbled, repeated, or restarted (for example 'compare compare', 'we expect we expect', or 'then improve, then improves'), keep the verbatim `text` and put ONE cleaned intended sentence in `fix`. The fix must remove the stumble, not copy the original and not keep the repeat (wrong: 'then improves, then improves'; right: 'It starts messy, then it improves.').\n"
+        "5. For a truly uncertain mishearing, also put ONE cleaned intended sentence in `fix` / `candidates` — never two near-copies of the original.\n"
+        f"6. Give a short {_explanation_language(locale)} `reason` only when uncertain is true.\n\n"
         "Return ONLY valid JSON:\n"
         "{\n"
         '  "segments": [\n'
-        '    {"id": 0, "start_s": 0.0, "end_s": 3.5, "text": "...", "uncertain": false, "candidates": [], "reason": ""}\n'
+        '    {"id": 0, "start_s": 0.0, "end_s": 3.5, "text": "...", "uncertain": false, "candidates": [], "fix": "", "reason": ""}\n'
         "  ]\n"
         "}"
     )
@@ -526,15 +825,16 @@ def step1_transcribe_and_check(
     if isinstance(check_content, list):
         check_content = "".join(part.get("text", "") for part in check_content if isinstance(part, dict))
     parsed = _extract_json_block(check_content)
-    segs = _realign_segments_to_acoustics(parsed.get("segments", []), acoustics)
-    result = {
+    segs = _restore_verbatim_segments(verbatim_text.strip(), parsed.get("segments", []))
+    segs = _realign_segments_to_acoustics(segs, acoustics)
+    result = _finalize_asr_result({
         "mode": "live_cloud_api",
         "model_used": f"{asr_model} + {omni_model}",
         "elapsed_ms": elapsed_ms,
         "raw_transcript": verbatim_text.strip(),
         "audio_info": audio_annotations,
         "segments": segs,
-    }
+    })
     _save_api_log(
         "step1_asr",
         f"{asr_model}+{omni_model}",
@@ -543,18 +843,6 @@ def step1_transcribe_and_check(
     )
     _step_cache_store(cache_path, result)
     return result
-
-
-_FILLER_WORDS = {"ah", "eh", "er", "erm", "hm", "hmm", "mm", "uh", "uhh", "um", "umm"}
-
-
-def _has_repeated_words(text: str) -> bool:
-    words = re.findall(r"[a-z]+(?:'[a-z]+)?", text.casefold())
-    return any(
-        words[start:start + size] == words[start + size:start + 2 * size]
-        for size in (1, 2, 3)
-        for start in range(len(words) - 2 * size + 1)
-    )
 
 
 def _speech_hesitations(items: list, acoustics: dict) -> list[dict]:
@@ -731,7 +1019,13 @@ def step2_analyze_with_audio_llm(
         }
         if wav_path.resolve() != MIDTERM_ENG_SAMPLE.resolve():
             report.pop("rubric_observations", None)
-        report = apply_scores(report, acoustics, confirmed_transcript, target_speed)
+        apply_scores(
+            report, acoustics, confirmed_transcript, target_speed, target_minutes,
+            spoken_transcript=raw_transcript,
+        )
+        report["critique_delivery"] = ground_delivery_critique(
+            report.get("critique_delivery"), acoustics, target_speed, target_minutes, locale,
+        )
         report["watch_words"] = pronunciation_watch(confirmed_transcript)
         return report
 
@@ -761,6 +1055,13 @@ def step2_analyze_with_audio_llm(
     cached = _step_cache_load(cache_path)
     if cached is not None:
         cached["mode"] = "cached"
+        apply_scores(
+            cached, acoustics, confirmed_transcript, target_speed, target_minutes,
+            spoken_transcript=raw_transcript,
+        )
+        cached["critique_delivery"] = ground_delivery_critique(
+            cached.get("critique_delivery"), acoustics, target_speed, target_minutes, locale,
+        )
         cached["watch_words"] = pronunciation_watch(confirmed_transcript)
         return cached
 
@@ -773,7 +1074,8 @@ def step2_analyze_with_audio_llm(
         "You are coaching a student preparing to speak IN FRONT OF professors and classmates (NOT reading an audiobook, novel, or poem).\n"
         "Listen directly to the attached presentation rehearsal audio AND use the verified transcript & local timing/pitch metrics.\n\n"
         "CRITICAL COACHING RULES (STRICTLY FOLLOW):\n"
-        "1. NEVER write abstract acoustic jargon in your advice (e.g., NEVER say '匹配F0波动', 'F0标准差', '增强语调动态性', '强化画面感'). Translate pitch/pace data into plain stage coaching (e.g., '关键转折词前没停顿、语调偏平像背稿', '当前语速约 115 词/分，偏慢，3 分钟内可能讲不完结论').\n"
+        "1. NEVER write abstract acoustic jargon in your advice (e.g., NEVER say '匹配F0波动', 'F0标准差', '增强语调动态性', '强化画面感'). Translate pitch/pace data into plain stage coaching (e.g., '关键转折词前没停顿、语调偏平像背稿').\n"
+        "1b. TIME vs SPEED: Follow the duration hard constraint below. If the take is shorter than about 60% of the target duration, do NOT say the speaker will run out of time, and do NOT recommend compressing, cutting, or speeding up to finish. If WPM is below the selected band on a short take, treat that as optional style, not a time emergency.\n"
         "2. Use natural spoken English suited to the requested style. Preserve effective storytelling, demonstrations, and other arrangements. Add explicit signposts where they help the audience follow an actual change in topic or reasoning.\n"
         "3. BE HONEST & SPECIFIC: Point to actual places where the audience may lose the thread, miss the point, or need more explanation. Say what to change for this audience or time limit. An opening hook, slide transition, or explicit summary is useful only when it serves the speaker's purpose.\n"
         "4. For `word` in pronunciation_flags and `phrase` in delivery_flags/structure_flags/strength_flags, copy an EXACT substring from `User-confirmed transcript` so the UI can highlight it.\n"
@@ -791,9 +1093,17 @@ def step2_analyze_with_audio_llm(
         f"Optional keywords: {keywords or 'None'}\n"
         f"Extracted PPT slide outline (reference slide numbers if provided):\n{ppt_outline or 'None'}\n\n"
         f"Local measured timing/WPM/pause cues: {json.dumps(acoustics, ensure_ascii=False)}\n"
+        f"{_duration_coaching_note(acoustics, target_minutes, locale)}\n"
+        f"{delivery_facts_note(acoustics, target_speed, target_minutes, locale)}\n"
         f"Original ASR transcript: {raw_transcript}\n"
         f"User-confirmed transcript: {confirmed_transcript}\n"
-        f"User transcript corrections (may reflect ASR errors): {json.dumps(user_corrections, ensure_ascii=False)}\n\n"
+        f"User transcript corrections (may reflect ASR errors): {json.dumps(user_corrections, ensure_ascii=False)}\n"
+        "Grammar in rubric_observations must quote the User-confirmed transcript, not the Original ASR transcript. "
+        "Do not deduct for a slip the user already corrected. "
+        "If an error is still in the confirmed transcript, score that error. "
+        "Clarity cannot stay at level 3: word stress is not aligned to the intended words. "
+        "Grammar and structure may be level 3 when the examples are real quotes; grammar also needs two different sentence shapes. "
+        "Structure may use the confirmed transcript, and it judges whether the script can be followed, not whether the voice performed that structure.\n\n"
         "Return ONLY ONE valid JSON object with ALL fields below. In rubric_observations, "
         "replace every null placeholder with an object containing level, strength, note and examples "
         "whenever there is enough evidence for that criterion. Fill in the levels independently based on the recording. "
@@ -925,7 +1235,13 @@ def step2_analyze_with_audio_llm(
     parsed["mode"] = "live_cloud_api"
     parsed["model_used"] = omni_model
     parsed["elapsed_ms"] = elapsed_ms
-    apply_scores(parsed, acoustics, confirmed_transcript, target_speed)
+    apply_scores(
+        parsed, acoustics, confirmed_transcript, target_speed, target_minutes,
+        spoken_transcript=raw_transcript,
+    )
+    parsed["critique_delivery"] = ground_delivery_critique(
+        parsed.get("critique_delivery"), acoustics, target_speed, target_minutes, locale,
+    )
     parsed["watch_words"] = pronunciation_watch(confirmed_transcript)
 
     _save_api_log(

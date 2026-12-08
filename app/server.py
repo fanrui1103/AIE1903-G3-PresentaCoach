@@ -74,6 +74,25 @@ def _safe_name(name: str, default: str = "rehearsal.wav") -> str:
     return keep
 
 
+def _finite_float(value, default=None):
+    """Return a real number, or None when the form field is junk."""
+    if value in (None, ""):
+        value = default
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return number
+
+
+def _dict_items(value) -> list[dict]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
+
+
 def _resolve_audio_path(audio_id: str) -> Path | None:
     audio_id = unquote(audio_id or "")
     if audio_id == "__midterm_eng__":
@@ -331,7 +350,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/step1_transcribe":
             form = self._parse_multipart_form()
             topic = str(form.getfirst("topic") or "")
-            target_minutes = float(form.getfirst("target_minutes") or 5.0)
+            target_minutes = _finite_float(form.getfirst("target_minutes"), 5.0)
+            if target_minutes is None or target_minutes <= 0:
+                self._json(400, {"error": "target_minutes must be a number greater than 0"})
+                return
             keywords = str(form.getfirst("keywords") or "")
             ppt_outline = str(form.getfirst("ppt_outline") or "")
             sample_key = str(form.getfirst("sample_key") or "")
@@ -408,11 +430,15 @@ class Handler(BaseHTTPRequestHandler):
             if wav_path is None:
                 self._json(404, {"error": "audio_id not found"})
                 return
+            target_minutes = _finite_float(req.get("target_minutes"), 5.0)
+            if target_minutes is None or target_minutes <= 0:
+                self._json(400, {"error": "target_minutes must be a number greater than 0"})
+                return
 
             try:
                 acoustics = analyze_acoustics(wav_path)
                 confirmed_text = str(req.get("confirmed_transcript") or "")
-                segments = list(req.get("segments") or [])
+                segments = _dict_items(req.get("segments"))
                 tts_voice = str(req.get("tts_voice") or "female").strip()
                 word_count = len([w for w in confirmed_text.split() if w.strip()])
                 dur_s = float(acoustics.get("duration_s") or 0.0)
@@ -422,8 +448,9 @@ class Handler(BaseHTTPRequestHandler):
                 acoustics["articulation_wpm"] = round(word_count / (speech_s / 60.0), 1) if speech_s > 0 else 0.0
 
                 target_speed = str(req.get("target_speed") or "自然适中 (约 130–160 词/分)")
-                target_minutes = float(req.get("target_minutes") or 5.0)
                 locale = str(req.get("locale") or "zh-Hans")
+                acoustics["target_speed"] = target_speed
+                acoustics["target_minutes"] = target_minutes
                 acoustics["pace_verdict"] = pace_verdict(
                     acoustics["actual_wpm"], target_speed, dur_s, target_minutes, locale,
                 )
@@ -434,7 +461,7 @@ class Handler(BaseHTTPRequestHandler):
                     acoustics=acoustics,
                     raw_transcript=str(req.get("raw_transcript") or ""),
                     confirmed_transcript=confirmed_text,
-                    user_corrections=list(req.get("user_corrections") or []),
+                    user_corrections=_dict_items(req.get("user_corrections")),
                     topic=str(req.get("topic") or ""),
                     audience=str(req.get("audience") or ""),
                     target_minutes=target_minutes,
@@ -446,15 +473,16 @@ class Handler(BaseHTTPRequestHandler):
                 )
 
                 # Attach original slice URL + TTS standard audio URL for flagged words & phrases
-                for item in report.get("pronunciation_flags", []):
+                for item in _dict_items(report.get("pronunciation_flags")):
+                    hint = _finite_float(item.get("start_s"))
                     loc = _locate_flag_time(
                         str(item.get("word") or ""), confirmed_text, segments,
-                        float(item["start_s"]) if item.get("start_s") is not None else None,
+                        hint,
                     )
                     if loc:
                         item["start_s"], item["end_s"] = round(loc[0], 2), round(loc[1], 2)
-                    s = float(item.get("start_s", 0.0))
-                    e = float(item.get("end_s", s + 0.8))
+                    s = _finite_float(item.get("start_s"), 0.0) or 0.0
+                    e = _finite_float(item.get("end_s"), s + 0.8) or (s + 0.8)
                     item["orig_slice_url"] = (
                         f"/slice-audio?file={audio_id}&start={max(0.0, s - 0.15):.2f}&end={e + 0.15:.2f}"
                     )
@@ -463,7 +491,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     item["tts"] = tts_info
 
-                for item in report.get("delivery_flags", []):
+                for item in _dict_items(report.get("delivery_flags")):
                     demo, loc, verified = _delivery_demo(
                         item, confirmed_text, segments, wav_path,
                         verify=req.get("verify_delivery_audio") is True,
@@ -485,6 +513,15 @@ class Handler(BaseHTTPRequestHandler):
                 report["acoustics"] = acoustics
                 report["audio_id"] = audio_id
                 report["confirmed_transcript"] = str(req.get("confirmed_transcript") or "")
+                report["segments"] = [
+                    {
+                        "text": str(item.get("text") or ""),
+                        "start_s": item.get("start_s"),
+                        "end_s": item.get("end_s"),
+                    }
+                    for item in segments
+                    if isinstance(item, dict) and str(item.get("text") or "").strip()
+                ]
 
                 history_entry = {
                     "id": uuid4().hex,
@@ -507,7 +544,10 @@ class Handler(BaseHTTPRequestHandler):
                 _append_history(history_entry)
                 report["history_entry"] = history_entry
             except Exception as exc:
-                self._json(500, {"error": str(exc)})
+                try:
+                    self._json(500, {"error": str(exc)})
+                except Exception:
+                    return
                 return
 
             self._json(200, report)
