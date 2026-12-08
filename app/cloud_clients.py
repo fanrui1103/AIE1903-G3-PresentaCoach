@@ -16,6 +16,7 @@ import requests
 import soundfile as sf
 
 from config import MIDTERM_ENG_SAMPLE, RESULTS_DIR, STEP_CACHE_DIR, TTS_CACHE_DIR, get_api_key, get_model_names
+from pronunciation_watch import pronunciation_watch
 from scoring import RUBRIC_INSTRUCTIONS, RUBRIC_VERSION, apply_scores
 
 
@@ -730,7 +731,9 @@ def step2_analyze_with_audio_llm(
         }
         if wav_path.resolve() != MIDTERM_ENG_SAMPLE.resolve():
             report.pop("rubric_observations", None)
-        return apply_scores(report, acoustics, confirmed_transcript, target_speed)
+        report = apply_scores(report, acoustics, confirmed_transcript, target_speed)
+        report["watch_words"] = pronunciation_watch(confirmed_transcript)
+        return report
 
     audio_hash = _file_sha256(wav_path)
     cache_path = _step_cache_path(
@@ -758,6 +761,7 @@ def step2_analyze_with_audio_llm(
     cached = _step_cache_load(cache_path)
     if cached is not None:
         cached["mode"] = "cached"
+        cached["watch_words"] = pronunciation_watch(confirmed_transcript)
         return cached
 
     audio_b64 = _encode_wav_b64(wav_path)
@@ -922,6 +926,7 @@ def step2_analyze_with_audio_llm(
     parsed["model_used"] = omni_model
     parsed["elapsed_ms"] = elapsed_ms
     apply_scores(parsed, acoustics, confirmed_transcript, target_speed)
+    parsed["watch_words"] = pronunciation_watch(confirmed_transcript)
 
     _save_api_log(
         "step2_omni",
