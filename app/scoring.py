@@ -4,19 +4,21 @@ import math
 import re
 from itertools import permutations
 
-RUBRIC_VERSION = "3.4"
+RUBRIC_VERSION = "3.6"
 # Shared scale: 60 pass, 70 mid, 80 good on the CUHKSZ percentage scale.
 # Level 2 mid is a solid pass (74), not "good". Level 3 stops at 97 because
 # nothing measured here can separate 97 from 100. An empty score is null, not 0.
 RUBRIC_SCORES = ((8, 15, 22), (40, 52, 62), (68, 74, 80), (86, 92, 97))
 LANGUAGE_SCORES = RUBRIC_SCORES
 STRUCTURE_SCORES = RUBRIC_SCORES
-# Relative pitch spread, in semitones around the speaker's own median.
-# The flat procrastination rehearsal is about 3.3 semitones. There is no second
-# recording with verified stress, so this line only stops clarity from being
-# marked "high". It does not grade stress placement and does not touch grammar
-# or structure. 4.5 is provisional.
-FLAT_SEMITONE_STD = 4.5
+# Flat means the middle 80% of voiced pitch (P90 minus P10) stays inside
+# half an octave. That is a musical interval, the same for every speaker.
+# It is not a cutoff placed just above one rehearsal. Pitch still cannot
+# show whether stress landed on the intended word, so it only stops clarity
+# from being marked "high". It does not touch grammar or structure.
+FLAT_SEMITONE_RANGE = 6.0
+# For a roughly normal contour, P90-P10 is about 2.563 standard deviations.
+_RANGE_PER_STD = 2.563
 STRENGTHS = ("low", "mid", "high")
 STRUCTURE_ITEMS = ("focus", "flow", "development")
 WORD_PATTERN = re.compile(r"\b[\w]+(?:['’][\w]+)*\b")
@@ -153,9 +155,23 @@ def _semitone_std(acoustics: dict) -> float | None:
     return None
 
 
+def _semitone_range(acoustics: dict) -> float | None:
+    """Width of the middle 80% of voiced pitch, in semitones."""
+    stored = acoustics.get("f0_semitone_range")
+    if isinstance(stored, (int, float)) and not isinstance(stored, bool):
+        return float(stored)
+    std = _semitone_std(acoustics)
+    if std is None:
+        return None
+    return _RANGE_PER_STD * std
+
+
 def _is_flat_pitch(acoustics: dict) -> bool:
-    spread = _semitone_std(acoustics)
-    return spread is not None and spread < FLAT_SEMITONE_STD
+    voiced = acoustics.get("voiced_ratio")
+    if isinstance(voiced, (int, float)) and not isinstance(voiced, bool) and voiced < 0.05:
+        return False
+    spread = _semitone_range(acoustics)
+    return spread is not None and spread < FLAT_SEMITONE_RANGE
 
 
 def _is_short_take(acoustics: dict, target_minutes: float | None) -> bool:
@@ -166,13 +182,11 @@ def _is_short_take(acoustics: dict, target_minutes: float | None) -> bool:
 
 
 def _pitch_measurement_note(acoustics: dict) -> str:
-    spread = _semitone_std(acoustics)
-    f0 = acoustics.get("f0_std_hz")
-    spread_text = f"{spread:.1f} 个半音" if spread is not None else "偏小"
-    f0_text = f"{f0} Hz" if isinstance(f0, (int, float)) and not isinstance(f0, bool) else "没有赫兹数"
+    spread = _semitone_range(acoustics)
+    spread_text = f"{spread:.1f} 个半音" if spread is not None else "很窄"
     return (
-        f"实测整段音高波动约 {spread_text}（F0 标准差 {f0_text}），低于 {FLAT_SEMITONE_STD} 个半音，"
-        "清晰度不能记成「高」。这个数不能说明重音位置对错。"
+        f"中间 80% 的音高只跨了 {spread_text}，窄于半个八度（{FLAT_SEMITONE_RANGE:.0f} 个半音）。"
+        "这只说明旋律窄，不能说明重音落在哪个词上，所以清晰度不能记成「高」。"
     )
 
 
@@ -181,14 +195,16 @@ def rubric_ceilings(
     target_minutes: float | None = None,
     grammar_ceiling: int = 3,
 ) -> dict[str, int]:
-    """Clarity cannot reach level 3: stress on the intended words is not measured.
+    """Clarity can reach level 3 from the audio.
 
-    Grammar and structure can. Their level 3 still needs real quotes from the
-    confirmed script, and grammar also needs two different sentence shapes.
-    A short take lowers only development. An inflection slip lowers grammar.
+    Missing word-level stress alignment is a limit of this system, so it does
+    not by itself block level 3. A narrow pitch contour can still stop clarity
+    from being marked high. Grammar and structure need real quotes. Grammar
+    also needs two different sentence shapes. A short take lowers only
+    development. A serious grammar error lowers grammar; a/an does not.
     """
     ceilings = {
-        "clarity": 2,
+        "clarity": 3,
         "grammar": min(3, grammar_ceiling),
         "focus": 3,
         "flow": 3,
@@ -203,7 +219,6 @@ def delivery_facts_note(acoustics: dict, target_speed: str, target_minutes: floa
     status, wpm, low, high = _pace_band_status(acoustics, target_speed)
     flat = _is_flat_pitch(acoustics)
     short = _is_short_take(acoustics, target_minutes)
-    f0 = acoustics.get("f0_std_hz")
     duration = float(acoustics.get("duration_s") or 0)
     if locale == "en":
         lines = ["DELIVERY FACTS — do not contradict these measurements:"]
@@ -214,16 +229,18 @@ def delivery_facts_note(acoustics: dict, target_speed: str, target_minutes: floa
         elif status == "within" and wpm is not None:
             lines.append(f"- Pace {wpm:.0f} wpm is within the selected {low}–{high} band.")
         if flat:
-            spread = _semitone_std(acoustics)
+            spread = _semitone_range(acoustics)
             lines.append(
-                f"- Pitch spread is about {spread:.1f} semitones (F0 std {f0} Hz), below {FLAT_SEMITONE_STD}. "
+                f"- The middle 80% of pitch spans about {spread:.1f} semitones, "
+                f"narrower than half an octave ({FLAT_SEMITONE_RANGE:.0f}). "
                 "This does not show whether stress landed on the right words. "
                 "Do not say it is natural conversation or unlike reciting."
             )
         if short:
             lines.append(f"- Duration {duration:.0f}s is short against a {target_minutes:g}-minute target. development is at most level 2.")
         lines.append(
-            "Clarity cannot be level 3: word stress is not aligned to the intended words. "
+            "Clarity may be level 3 when the audio supports it. "
+            "Do not refuse level 3 only because word stress is not aligned automatically. "
             "Grammar and structure may be level 3 only with real quotes, and grammar needs two different sentence shapes."
         )
         return "\n".join(lines)
@@ -235,14 +252,14 @@ def delivery_facts_note(acoustics: dict, target_speed: str, target_minutes: floa
     elif status == "within" and wpm is not None:
         lines.append(f"- 实测 {wpm:.0f} 词/分，落在所选 {low}–{high} 区间。")
     if flat:
-        spread = _semitone_std(acoustics)
+        spread = _semitone_range(acoustics)
         lines.append(
-            f"- 音高相对起伏约 {spread:.1f} 个半音（F0 标准差 {f0} Hz），低于 {FLAT_SEMITONE_STD} 个半音。"
+            f"- 中间 80% 的音高只跨了约 {spread:.1f} 个半音，窄于半个八度（{FLAT_SEMITONE_RANGE:.0f}）。"
             "这不能说明重音位置对错，禁止说自然交流、不像背诵、非背稿。"
         )
     if short:
         lines.append(f"- 本次 {duration:.0f} 秒，短于目标 {target_minutes:g} 分钟，structure.development 最高只能是 2 级。")
-    lines.append("清晰度没有逐词重点对齐，不给 3 级。语法和稿子结构可以给 3 级，但要引用确认稿原句；语法还要有两种不同句式。")
+    lines.append("清晰度可以给 3 级，不能只因为系统没有逐词重音对齐就拒绝。语法和稿子结构可以给 3 级，但要引用确认稿原句；语法还要有两种不同句式。")
     return "\n".join(lines)
 
 
@@ -348,6 +365,29 @@ def _coerce_observation(item: object) -> dict | None:
     return coerced
 
 
+_REPAIR_GAP = {
+    "a", "an", "the", "then", "and", "or", "but", "to", "of", "in", "on",
+    "uh", "um", "er", "hmm", "like", "just", "so", "i", "we", "it",
+}
+_DETERMINERS = {"a", "an", "the"}
+_ADVERBS = {"really", "just", "also", "always", "never", "often", "still", "already", "actually"}
+_SINGULAR_SUBJECTS = {"he", "she", "it"}
+_PLURAL_SUBJECTS = {"we", "you", "they"}
+# Common verbs, not words from one script. Third-person form is the value.
+_BASE_TO_THIRD = {
+    "have": "has", "do": "does", "go": "goes", "want": "wants", "need": "needs",
+    "make": "makes", "take": "takes", "give": "gives", "say": "says", "come": "comes",
+    "look": "looks", "start": "starts", "seem": "seems", "keep": "keeps", "try": "tries",
+    "ask": "asks", "use": "uses", "work": "works", "get": "gets", "know": "knows",
+    "think": "thinks", "see": "sees", "feel": "feels", "show": "shows", "help": "helps",
+    "find": "finds", "leave": "leaves", "call": "calls", "study": "studies",
+    "carry": "carries", "become": "becomes", "tell": "tells",
+}
+_THIRD_TO_BASE = {third: base for base, third in _BASE_TO_THIRD.items()}
+_A_BEFORE_CONSONANT_SOUND = {"university", "uniform", "union", "european", "one", "once", "used"}
+_AN_BEFORE_VOWEL_SOUND = {"hour", "honest", "honor", "honour", "heir"}
+
+
 def _inflection_pair(left: str, right: str) -> bool:
     if left == right or min(len(left), len(right)) < 4:
         return False
@@ -357,13 +397,107 @@ def _inflection_pair(left: str, right: str) -> bool:
     return long[len(short):] in {"s", "es", "ed", "d", "ing"}
 
 
-def _inflection_slip(text: str) -> bool:
-    """True when a word and another form of it sit close together, as in improve / improves."""
-    words = _words(text)
+def _inflection_repair(words: tuple[str, ...]) -> bool:
+    """A restart still in the script, such as 'improve, then improves'.
+
+    A noun used once in the singular and once in the plural is not a repair
+    when either word sits after a, an, or the.
+    """
     for index, word in enumerate(words):
-        if any(_inflection_pair(word, other) for other in words[index + 1:index + 8]):
+        for other_at in range(index + 1, min(index + 4, len(words))):
+            other = words[other_at]
+            if not _inflection_pair(word, other):
+                continue
+            between = words[index + 1:other_at]
+            if any(token not in _REPAIR_GAP for token in between):
+                continue
+            if index > 0 and words[index - 1] in _DETERMINERS:
+                continue
+            if words[other_at - 1] in _DETERMINERS:
+                continue
+            if {word, other} == {"use", "used"} and "to" in between:
+                continue
             return True
     return False
+
+
+def _content_after(words: tuple[str, ...], index: int) -> int | None:
+    cursor = index
+    while cursor < len(words) and words[cursor] in _ADVERBS:
+        cursor += 1
+    if cursor >= len(words):
+        return None
+    return cursor
+
+
+def _agreement_error(words: tuple[str, ...]) -> bool:
+    """he/she/it + base verb, or I/we/you/they + a third-person verb."""
+    for index, word in enumerate(words):
+        verb_at = _content_after(words, index + 1)
+        if verb_at is None:
+            continue
+        verb = words[verb_at]
+        if word in _SINGULAR_SUBJECTS:
+            if verb in _BASE_TO_THIRD or verb in {"are", "were"}:
+                return True
+        elif word == "i":
+            if verb in _THIRD_TO_BASE or verb in {"is", "are", "were"}:
+                return True
+        elif word in _PLURAL_SUBJECTS:
+            if verb in _THIRD_TO_BASE or verb in {"is", "was"}:
+                return True
+    return False
+
+
+def _article_error(words: tuple[str, ...]) -> bool:
+    for index, word in enumerate(words[:-1]):
+        nxt = words[index + 1]
+        if word == "a" and (nxt in _AN_BEFORE_VOWEL_SOUND or (nxt[:1] in "aeio" and nxt not in _A_BEFORE_CONSONANT_SOUND)):
+            return True
+        if word == "an" and nxt[:1] not in "aeiou" and nxt not in _AN_BEFORE_VOWEL_SOUND:
+            return True
+    return False
+
+
+def _did_plus_past(words: tuple[str, ...]) -> bool:
+    return any(
+        word == "did" and nxt.endswith("ed") and len(nxt) > 4
+        for word, nxt in zip(words, words[1:])
+    )
+
+
+def _grammar_ceiling(issues: list[str]) -> int:
+    """a/an is a small slip: block level 3 only. Clearer errors block level 2."""
+    serious = [item for item in issues if item != "a/an 用错"]
+    if serious:
+        return 1
+    if issues:
+        return 2
+    return 3
+
+
+def _grammar_cap_note(issues: list[str]) -> str:
+    serious = [item for item in issues if item != "a/an 用错"]
+    if serious:
+        return "确认稿里还有语法问题：" + "、".join(serious) + "。语法最高记 1 级。"
+    if issues:
+        return "确认稿里有 a/an 用错。这种小错不把整段打成 1 级，只是不记 3 级。"
+    return ""
+
+
+def _grammar_issues(text: str) -> list[str]:
+    """Clear errors still in the confirmed script. Patterns are general."""
+    words = _words(text)
+    issues = []
+    if _inflection_repair(words):
+        issues.append("同一词的两种词形还挨在一起")
+    if _agreement_error(words):
+        issues.append("主谓不一致")
+    if _article_error(words):
+        issues.append("a/an 用错")
+    if _did_plus_past(words):
+        issues.append("did 后面又用了过去式")
+    return issues
 
 
 _CLAUSE_MARKERS = {
@@ -433,7 +567,7 @@ def _observations(
         if level > ceiling:
             level = ceiling
             capped = True
-            if key == "grammar" and ceiling <= 1 and strength == "high":
+            if key == "grammar" and ceiling <= 2 and strength == "high":
                 strength = "mid"
         strength_cap = (strength_caps or {}).get(key)
         if strength_cap == "mid" and strength == "high":
@@ -489,12 +623,12 @@ def apply_scores(
         minutes = float(minutes) if minutes is not None else None
     except (TypeError, ValueError):
         minutes = None
-    slip = _inflection_slip(transcript)
-    ceilings = rubric_ceilings(acoustics, minutes, 1 if slip else 3)
+    issues = _grammar_issues(transcript)
+    ceilings = rubric_ceilings(acoustics, minutes, _grammar_ceiling(issues))
     flat = _is_flat_pitch(acoustics)
     cap_notes = {
-        "clarity": "没有逐词重点对齐，听不出重音落在哪，清晰度不给 3 级。",
-        "grammar": "确认稿里邻近还有同一词的两种词形，语法最高记 1 级。" if slip else "",
+        "clarity": "",
+        "grammar": _grammar_cap_note(issues),
         "development": "录音短于目标时长的 60%，只压「关键内容讲透」。" if _is_short_take(acoustics, minutes) else "",
     }
     always_notes = {"clarity": _pitch_measurement_note(acoustics)} if flat else None
@@ -547,7 +681,8 @@ def apply_scores(
         "structure": structure,
         "structure_gap": structure_gap,
         "grammar_basis": "confirmed",
-        "spoken_inflection_slip": slip,
+        "spoken_inflection_slip": bool(issues),
+        "grammar_issues": issues,
         "revised_script_note": "语法按第一轮确认稿。已经改掉的口误不计。" if edited else "",
         "pace": {
             "wpm": actual_wpm,
