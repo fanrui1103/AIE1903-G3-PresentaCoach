@@ -27,7 +27,7 @@ from scoring import (
 
 
 STEP_PROMPT_VERSION = "7"
-STEP2_PROMPT_VERSION = "16"
+STEP2_PROMPT_VERSION = "17"
 logger = logging.getLogger(__name__)
 
 
@@ -1101,7 +1101,8 @@ def step2_analyze_with_audio_llm(
         "Grammar in rubric_observations must quote the User-confirmed transcript, not the Original ASR transcript. "
         "Do not deduct for a slip the user already corrected. "
         "If an error is still in the confirmed transcript, score that error. "
-        "Clarity cannot stay at level 3: word stress is not aligned to the intended words. "
+        "Clarity may stay at level 3 when the recording supports it. "
+        "Do not withhold level 3 only because this system has no word-level stress alignment. "
         "Grammar and structure may be level 3 when the examples are real quotes; grammar also needs two different sentence shapes. "
         "Structure may use the confirmed transcript, and it judges whether the script can be followed, not whether the voice performed that structure.\n\n"
         "Return ONLY ONE valid JSON object with ALL fields below. In rubric_observations, "
