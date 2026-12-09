@@ -375,7 +375,11 @@
     "= 上台重读强调": "= stressed on stage",
     "二、你的原稿四色批注（点击任意彩色片段听原声对比标准音）":
       "2. Color-coded transcript (click a highlight to compare your voice with the model pronunciation)",
-    "红色：发音可疑词（原声 vs 标准音）": "Red: pronunciation concern",
+    "红色：听写被你改过的词（原声 vs 标准音）": "Red: words you changed after the transcript (your clip vs model audio)",
+    "听写听成了别的词": "The transcript caught a different word",
+    "模型另外标出，不是音素打分": "Also marked by the model. This is not a phoneme score.",
+    "听写和你确认的稿子一致，所以没有标出发音替换。这不代表每个音都读对了。":
+      "The transcript matches the script you confirmed, so no word was marked as a listener mismatch. That does not mean every sound was pronounced as intended.",
     "黄色：断句与停顿建议": "Yellow: phrasing and pause suggestion",
     "蓝色：Pre 逻辑与过渡建议": "Blue: logic or transition suggestion",
     "绿色：上台表达亮点": "Green: delivery strength",
