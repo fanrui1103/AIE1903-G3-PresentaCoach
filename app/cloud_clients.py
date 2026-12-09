@@ -845,6 +845,132 @@ def step1_transcribe_and_check(
     return result
 
 
+_MAX_REPLACEMENT_WORDS = 3
+
+
+def _content_words(words: list[str]) -> list[str]:
+    return [word for word in words if word.casefold() not in _FILLER_WORDS]
+
+
+def _collapse_exact_repeats(words: list[str]) -> list[str]:
+    kept = []
+    for word in words:
+        if kept and kept[-1].casefold() == word.casefold():
+            continue
+        kept.append(word)
+    return kept
+
+
+def _same_after_disfluency_cleanup(heard: str, intended: str) -> bool:
+    """True when the edit only removes a repeat or filler, not a different word."""
+    heard_words = _content_words(_collapse_exact_repeats(_spoken_words(heard)))
+    intended_words = _content_words(_collapse_exact_repeats(_spoken_words(intended)))
+    return [word.casefold() for word in heard_words] == [word.casefold() for word in intended_words]
+
+
+def _phrase_in_transcript(phrase: str, transcript: str) -> bool:
+    needle = [word.casefold() for word in _spoken_words(phrase)]
+    haystack = [word.casefold() for word in _spoken_words(transcript)]
+    if not needle or len(needle) > len(haystack):
+        return False
+    width = len(needle)
+    return any(haystack[index:index + width] == needle for index in range(len(haystack) - width + 1))
+
+
+def _replacement_copy(heard: str, intended: str, locale: str) -> tuple[str, str]:
+    if locale == "en":
+        return (
+            f'The transcript heard "{heard}". You confirmed you meant "{intended}". '
+            "This only means a listener may have caught a different word. It is not a phoneme score.",
+            "Play your clip next to the model pronunciation and judge by ear.",
+        )
+    if locale == "zh-Hant":
+        return (
+            f"聽寫聽到的是「{heard}」，你確認想說的是「{intended}」。"
+            "這只說明聽眾可能聽成了另一個詞，不是音素打分。",
+            "點開對比你的原聲和標準音，用耳朵判斷。",
+        )
+    return (
+        f"听写听到的是「{heard}」，你确认想说的是「{intended}」。"
+        "这只说明听众可能听成了另一个词，不是音素打分。",
+        "点开对比你的原声和标准音，用耳朵判断。",
+    )
+
+
+def forced_pronunciation_flags(
+    corrections: list,
+    confirmed_transcript: str,
+    locale: str = "zh-Hans",
+) -> list[dict]:
+    """Red flags the model is not allowed to drop.
+
+    A flag exists only when the user replaced a heard word with a different
+    intended word. Repeat cleanup and a one-word inflection edit stay out.
+    """
+    flags = []
+    seen = set()
+    for item in corrections or []:
+        if not isinstance(item, dict):
+            continue
+        heard = str(item.get("from") or "")
+        intended = str(item.get("to") or "")
+        if not heard.strip() or not intended.strip() or _same_after_disfluency_cleanup(heard, intended):
+            continue
+        left = _spoken_words(heard)
+        right = _spoken_words(intended)
+        matcher = SequenceMatcher(
+            a=[word.casefold() for word in left],
+            b=[word.casefold() for word in right],
+            autojunk=False,
+        )
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag != "replace":
+                continue
+            heard_words = left[i1:i2]
+            intended_words = right[j1:j2]
+            if (
+                not heard_words
+                or not intended_words
+                or len(heard_words) > _MAX_REPLACEMENT_WORDS
+                or len(intended_words) > _MAX_REPLACEMENT_WORDS
+                or all(word.casefold() in _FILLER_WORDS for word in heard_words)
+            ):
+                continue
+            if len(heard_words) == len(intended_words) == 1 and _similar_word(heard_words[0], intended_words[0]):
+                continue
+            heard_phrase = " ".join(heard_words)
+            intended_phrase = " ".join(intended_words)
+            key = intended_phrase.casefold()
+            if key in seen or not _phrase_in_transcript(intended_phrase, confirmed_transcript):
+                continue
+            seen.add(key)
+            issue, tip = _replacement_copy(heard_phrase, intended_phrase, locale)
+            flags.append({
+                "word": intended_phrase,
+                "heard": heard_phrase,
+                "source": "user_correction",
+                "locked": True,
+                "issue": issue,
+                "tip": tip,
+            })
+    return flags
+
+
+def merge_pronunciation_flags(model_flags, forced_flags) -> list:
+    """Put locked correction flags first. The model may add others, not remove these."""
+    forced = [dict(item) for item in forced_flags or [] if isinstance(item, dict)]
+    taken = {_norm_text(item.get("word")) for item in forced}
+    taken.discard("")
+    kept = []
+    for item in model_flags or []:
+        if not isinstance(item, dict):
+            continue
+        if _norm_text(item.get("word")) in taken:
+            continue
+        kept.append(item)
+    return forced + kept
+
+
 def _speech_hesitations(items: list, acoustics: dict) -> list[dict]:
     observations = []
     fields = ("heard", "tip", "practice")

@@ -19,6 +19,8 @@ import soundfile as sf
 from acoustic_metrics import analyze_acoustics, delivery_clip_bounds, load_mono_16k, slice_wav_bytes
 from cloud_clients import (
     _locate_flag_time,
+    forced_pronunciation_flags,
+    merge_pronunciation_flags,
     step1_transcribe_and_check,
     step2_analyze_with_audio_llm,
     synthesize_tts_clip,
@@ -470,6 +472,15 @@ class Handler(BaseHTTPRequestHandler):
                     target_speed=target_speed,
                     ppt_outline=ppt_outline,
                     locale=locale,
+                )
+
+                report["pronunciation_flags"] = merge_pronunciation_flags(
+                    report.get("pronunciation_flags"),
+                    forced_pronunciation_flags(
+                        list(req.get("user_corrections") or []),
+                        confirmed_text,
+                        locale,
+                    ),
                 )
 
                 # Attach original slice URL + TTS standard audio URL for flagged words & phrases

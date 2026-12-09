@@ -484,7 +484,7 @@
       <div style="margin-bottom:20px; border-top:1px solid var(--line); padding-top:16px;">
         <h3>二、你的原稿四色批注（点击任意彩色片段听原声对比标准音）</h3>
         <div class="legend">
-          <span style="background:#fdecea;color:#b42318;">红色：发音可疑词（原声 vs 标准音）</span>
+          <span style="background:#fdecea;color:#b42318;">红色：听写被你改过的词（原声 vs 标准音）</span>
           <span style="background:#fff4c2;color:#7a4f01;">黄色：断句与停顿建议</span>
           <span style="background:#e8f1ff;color:#175cd3;">蓝色：Pre 逻辑与过渡建议</span>
           <span style="background:#e8f7ef;color:#1b7a4e;">绿色：上台表达亮点</span>
@@ -1541,7 +1541,7 @@
       const d = item.data;
       if (item.kind === "red") {
         return `
-          <div><span class="word-red">${escHtml(d.word)}</span> <span class="sub">[${d.start_s}s – ${d.end_s}s] 发音可疑</span></div>
+          <div><span class="word-red">${escHtml(d.word)}</span> <span class="sub">[${d.start_s}s – ${d.end_s}s]</span> <span>${d.source === "user_correction" ? "听写听成了别的词" : "模型另外标出，不是音素打分"}</span></div>
           <div style="margin-top:6px;"><strong>问题：</strong>${escHtml(d.issue)}</div>
           <div class="sub"><strong>建议：</strong>${escHtml(d.tip)}</div>
           <div style="margin-top:6px;">
@@ -1929,8 +1929,9 @@
       // Pronunciation red words
       const pronEl = document.getElementById("pronFlags");
       const pronCards = asObjects(r.pronunciation_flags).map((p) => {
+        const redLabel = p.source === "user_correction" ? "听写听成了别的词" : "模型另外标出，不是音素打分";
         return `<div class="seg-box">
-          <span class="word-red">${escHtml(p.word)}</span> <span class="sub">[${p.start_s}s – ${p.end_s}s]</span>
+          <span class="word-red">${escHtml(p.word)}</span> <span class="sub">[${p.start_s}s – ${p.end_s}s]</span> <span>${redLabel}</span>
           <div style="margin-top:4px;">${escHtml(p.issue)}</div>
           <div class="sub">建议：${escHtml(p.tip)}</div>
           <div>
@@ -1939,7 +1940,7 @@
           </div>
         </div>`;
       }).join("");
-      pronEl.innerHTML = pronCards || "<p class='sub'>暂未发现明显发音可疑词。</p>";
+      pronEl.innerHTML = pronCards || "<p class='sub'>听写和你确认的稿子一致，所以没有标出发音替换。这不代表每个音都读对了。</p>";
       document.getElementById("watchWords").innerHTML = renderWatchWords(r);
 
       // Delivery yellow flags
