@@ -20,8 +20,6 @@
     "真实音频分析": "Real audio analysis",
     "三语界面": "Three languages",
     "标准音示范": "Model pronunciation",
-    "移动鼠标，和声音互动": "Move your cursor through the sound",
-    "光标会改变声场、光晕与波形": "The cursor reshapes the glow and waveform",
     "先确认，再评分": "Confirm first, score second",
     "把没听清的句子交还给你确认，避免 AI 猜错原意后继续分析。":
       "You confirm anything the system could not hear clearly, so the analysis does not run on a guessed meaning.",
