@@ -9,6 +9,30 @@
     "练习记录": "Practice history",
     "演示模式 · 使用缓存结果": "Demo mode · cached results",
     "前端与交互": "Frontend & interaction",
+    "SAI": "SAI",
+    "语速按实测词/分；清晰度、语法、结构先按 0–3 级换算，普通合格是 82。接近满分必须音高起伏和时长也撑得住，避免「稿子好看就打满分」。":
+      "Pace uses measured words per minute. Clarity, grammar and structure start from levels 0–3; ordinary passing work is 82. Near-perfect scores also need pitch variation and enough length, so a polished script cannot inflate the radar.",
+    "语速是后台按词/分算的。另外三项先听模型提议，但音高起伏不够时，后台直接改回合格 82，不把模型的夸奖当依据。":
+      "Pace is calculated from words per minute. The other scores start from the model's suggestion, but low pitch variation is reset to a passing 82. The model's praise is not used as the score basis.",
+    "语速按整段词/分算。听得懂、句子通顺、稿子清楚，普通合格是 74，不是 82。音高只压清晰度，不改语法和稿子结构。没有核对过的项目留空，不补一个好看的分数。":
+      "Pace uses the whole-take word rate. A clear, grammatical, followable script scores 74 for an ordinary pass, not 82. Pitch can lower clarity only. Missing evidence stays blank.",
+    "语言和稿子结构共用一张表：2 级中位是 74，表示听得懂的合格，还不是良好。最高 97，不发 100。音高只压清晰度，而且只许降分。语法看原始转写。结构三项缺一就留空。3 级先不发，因为还没有重音对齐，也还不能自动区分句式。":
+      "Language and script structure share one scale. Level 2 mid is 74, a solid pass, not yet good. The top is 97. Pitch can only lower clarity. Grammar uses the spoken transcript. A missing structure item stays blank. Level 3 is not awarded yet.",
+    "语言和稿子结构共用一张表：2 级中位是 74，表示听得懂的合格。3 级是 86 / 92 / 97。语法和稿子结构可以拿到 3 级，但要有确认稿里的原句；语法还要看出两种不同句式。清晰度没有逐词重点对齐，最高停在 2 级。语法只看第一轮确认稿，已经改掉的口误不计。音高只压清晰度。结构三项缺一就留空。":
+      "Language and script structure share one scale. Level 2 mid is 74, a solid pass. Level 3 is 86, 92, or 97. Grammar and structure can reach it when the confirmed script contains the quoted lines, and grammar also needs two different sentence shapes. Clarity stops at level 2 because word stress is not aligned. Grammar uses the confirmed script only. Pitch can only lower clarity. A missing structure item stays blank.",
+    "少见词读音（was、usually 这类日常词不列）":
+      "Pronunciations for uncommon words (everyday words such as was and usually are left out)",
+    "音标是词典里的美式读法，不是系统听出来的对错。":
+      "The phonetic spelling is a dictionary pronunciation, not a judgment that you said it wrong.",
+    "词典里没有音标": "No phonetic spelling in this dictionary",
+    "日常高频词以外。这是词典里的美式读法，不是系统听出来的对错。":
+      "Outside everyday high-frequency words. This is a dictionary pronunciation, not a judgment that you said it wrong.",
+    "语法按第一轮确认稿。已经改掉的口误不计。":
+      "Grammar follows the confirmed script. A slip you already corrected is not scored.",
+    "确认稿里这些语法问题已经改掉了，不计入语法分。":
+      "Those grammar slips are already gone from the confirmed script, so they are not scored.",
+    "只有语速是公式算的。其余分数先由模型提议等级，后台再用实测音高否决。音高起伏低于 32 Hz 时，不能给 93–100，一律按合格 82，页面上的依据也改成后台说明，不再展示模型的夸奖。":
+      "Only pace is a formula. The other scores start as model levels and are overruled by measured pitch. Below 32 Hz of pitch variation, 93–100 is not allowed; those items stay at a passing 82, and the written basis is the measurement rather than the model's praise.",
     "练习工作台": "Practice workspace",
     "开始练习": "Start practice",
     "让每一次练习，": "Make every rehearsal ",
@@ -74,6 +98,9 @@
     "结合停顿、重音、语速和填充词，看见听众实际听到的节奏。":
       "See the rhythm your audience actually hears through pauses, stress, pace, and filler words.",
     "内容与结构": "Content & structure",
+    "稿子结构": "Script structure",
+    "稿子结构分": "Script-structure score",
+    "稿子结构明细": "Script-structure breakdown",
     "检查开头、重点、论据和结尾，找出真正需要重写的段落。":
       "Check the opening, key points, evidence, and ending to find paragraphs that need rewriting.",
     "最近练习": "Recent practices",
@@ -311,9 +338,22 @@
     "就绪。": "Ready.",
     "第 2 步：核对语音转写与语义存疑句子（防 AI 猜错原意）":
       "Step 2: Confirm the transcript and unclear phrases",
+    "第 2 步：逐句核对转写（点句子就能改）":
+      "Step 2: Check each sentence (click a line to edit)",
     "先确认黄色存疑句你想表达的意思（也可直接编辑全文），再让 Audio-LLM 听原音频做全面诊断。":
       "Confirm the meaning of each yellow phrase or edit the transcript directly. Then let Audio-LLM analyze the original audio.",
+    "橙色是卡壳重复，黄色是可能听错。每句都可以直接改；改完会自动拼成确认稿，再生成诊断报告。":
+      "Orange marks a repeated stumble; yellow marks a possible mishearing. Edit any sentence directly; the confirmed transcript updates automatically.",
+    "橙色是卡壳重复，黄色是可能听错。点「建议修改」会直接改好这一句，页面不会跳走。":
+      "Orange marks a repeated stumble; yellow marks a possible mishearing. Use Suggested fix to clean that sentence without jumping away.",
+    "建议修改：": "Suggested fix: ",
+    "展开全文确认稿（一般不用改这里）": "Show the full confirmed transcript (usually unnecessary)",
+    "确认后的逐字稿：": "Confirmed transcript:",
     "确认后的逐字稿（可直接修改）：": "Confirmed transcript (editable):",
+    "卡壳重复": "Repeated stumble",
+    "可能听错": "Possible mishearing",
+    "听这一句": "Play this sentence",
+    "去掉重复：": "Remove the repeat: ",
     "校验断句回听（将候选录音片段发送至阿里云 DashScope 转写核对）":
       "Verify phrase playback with DashScope transcription",
     "确认无误，生成诊断报告与标准发音":
@@ -350,6 +390,8 @@
       "Loaded the built-in 2 min 20 sec procrastination rehearsal.",
     "第 1 步完成，请核对黄色存疑句后继续。":
       "Step 1 complete. Confirm the yellow phrases before continuing.",
+    "第 1 步完成，请直接在句子上核对；橙色是卡壳重复。":
+      "Step 1 complete. Edit the sentences directly; orange marks a repeated stumble.",
     "本地声学体检结果（真实计算）：": "Local acoustic measurements:",
     "诊断报告已生成！": "Coaching report ready.",
     "内容与 PPT 逻辑诊断：": "Content and slide logic:",
@@ -379,6 +421,7 @@
     "🎙️ 回听已核对原声": "Play verified original audio",
     "🎙️ 回听原声片段（参考）": "Play original clip (reference)",
     "🎙️ 听整段原录音": "Play the full original recording",
+    "听整段原录音": "Play the full original recording",
     "原声片段（参考）": "Original clip (approximate)",
     "无法唯一定位存疑句，请在逐字稿中手动修改。": "Edit the transcript directly when the flagged sentence cannot be located uniquely.",
     "重新练这一句": "Rehearse this sentence",
@@ -464,6 +507,18 @@
     "本次评分": "Scores for this rehearsal",
     "结构评分明细": "Structure breakdown",
     "内容与结构得分取这三项的平均值。": "The structure score is the average of these three criteria.",
+    "稿子结构得分取这三项的平均值。它看的是确认稿好不好跟，不是声音把结构讲出来了。":
+      "The script-structure score averages these three. It says whether the confirmed script can be followed, not whether the voice performed that structure.",
+    "已按规则压低": "lowered by a scoring rule",
+    "改过的稿不另算语法分，避免和雷达混在一起。":
+      "The edited script is not given a second grammar score, so it does not mix with the radar.",
+    "语速落在所选区间得 90；没有超过 1.2 秒的长停顿再记 100。每偏出 10 词/分扣 8 分。分数只解释整段平均，说话时的词/分和长停顿写在旁边。":
+      "Pace inside the chosen band scores 90, or 100 if there is no pause longer than 1.2 seconds. Every 10 words per minute outside the band costs 8 points. The score uses the whole take; speaking rate and long pauses are shown beside it.",
+    "证据不足时以「—」显示。语速至少需要 15 秒且 20 词。结构三项缺任何一项就留空，不补 0 分，也不补合格分。":
+      "Missing evidence is shown as a dash. Pace needs at least 15 seconds and 20 words. If any structure item is missing, the structure score stays blank.",
+    "紧凑高效（160–190 词/分）": "Compact (160–190 wpm)",
+    "模型这次没把三项结构写完整，所以结构分是空的。不是录音太短。再生成一次即可。":
+      "The model did not complete all three structure items, so the structure score is blank. The recording is not too short. Generate the report again.",
     "暂未评分的项目以「—」显示。": "A dash indicates that a score is unavailable.",
     "评分版本": "Rubric version",
     "已复用相同练习的评估": "Reused the assessment for the same take",
@@ -513,12 +568,16 @@
     "当前浏览器不支持离线语音合成，请配置云端 API Key。":
       "This browser does not support offline speech synthesis. Configure a cloud API key.",
     "通知": "Notifications",
+    "已按实测封顶": "capped using measured acoustics",
+    "普通合格是 2 级 = 82 分。3 级接近满分需要音高有起伏、时长也够；念稿偏平或内容明显短于目标时，系统会把 3 级压回 2 级，避免稿子好看就打满分。语速完全按实测词/分。":
+      "Ordinary passing work is level 2 = 82. Near-perfect level 3 also needs pitch variation and enough length; a flat read or a take much shorter than the target is capped back to 2 so a polished script cannot inflate the radar. Pace uses measured words per minute only.",
   };
 
   const englishPatternRules = [
     [/^模型来源：(.+)$/, (m) => `Model: ${m[1]}`],
     [/^存疑原因：(.+)$/, (m) => `Why uncertain: ${m[1]}`],
     [/^采用：(.+)$/, (m) => `Use: ${m[1]}`],
+    [/^建议修改：(.+)$/, (m) => `Suggested fix: ${m[1]}`],
     [/^本次最值得改的两件事（模型：(.+)）：$/, (m) => `Top two changes (model: ${m[1]}):`],
     [
       /^有效发声 ([\d.]+)s（占 ([\d.]+)%），长停顿（≥1\.2s）(\d+) 处$/,
