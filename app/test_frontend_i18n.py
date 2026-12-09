@@ -59,6 +59,8 @@ class FrontendI18nTests(unittest.TestCase):
         self.assertIn('id="pointerScene"', html)
         self.assertIn("pointermove", html)
         self.assertIn("--pointer-x", html)
+        self.assertNotIn("移动鼠标，和声音互动", html)
+        self.assertNotIn("光标会改变声场、光晕与波形", html)
         self.assertIn("--wave-boost", theme)
         self.assertIn(".home-features", theme)
 

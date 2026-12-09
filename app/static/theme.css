@@ -1026,25 +1026,6 @@ details summary { color: var(--accent); font-size: 10px; font-weight: 750; }
   height: 50px;
 }
 
-.visual-caption {
-  position: absolute;
-  left: 28px;
-  right: 28px;
-  bottom: 27px;
-  display: grid;
-  gap: 4px;
-}
-
-.visual-caption strong {
-  color: #fff8e9;
-  font-size: 15px;
-}
-
-.visual-caption span {
-  color: rgba(255, 253, 246, 0.52);
-  font-size: 12px;
-}
-
 .home-features {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
