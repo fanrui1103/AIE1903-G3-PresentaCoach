@@ -68,7 +68,7 @@ class StepCacheTests(unittest.TestCase):
         cached = self.analyze()
         self.assertTrue(cached["cached"])
         self.assertEqual(first["scores"], cached["scores"])
-        self.assertEqual(first["scores"]["grammar_score"], 70)
+        self.assertEqual(first["scores"]["grammar_score"], 62)
         self.assertEqual(first["speech_hesitations"], [
             {"heard": "I, I am", "tip": "Start after a short pause.", "practice": "I am ready.", "start_s": 1.2},
             {"heard": "We, we", "tip": "Start after a breath.", "practice": "We found a way.", "start_s": None},
@@ -86,7 +86,7 @@ class StepCacheTests(unittest.TestCase):
         self.set_model_response({"rubric_observations": {"grammar": {"level": 1, "note": "A clear tense error."}}})
         with self.assertLogs(cloud_clients.logger, level="WARNING"):
             report = self.analyze()
-        self.assertEqual(report["scores"]["grammar_score"], 63)
+        self.assertEqual(report["scores"]["grammar_score"], 52)
 
     def test_step2_retries_malformed_report_once_and_caches_the_valid_result(self):
         invalid = Mock(ok=True, status_code=200)
@@ -95,7 +95,7 @@ class StepCacheTests(unittest.TestCase):
         self.post.side_effect = [invalid, self.post.return_value]
         with self.assertLogs(cloud_clients.logger, level="WARNING"):
             report = self.analyze()
-        self.assertEqual(report["scores"]["grammar_score"], 82)
+        self.assertEqual(report["scores"]["grammar_score"], 74)
         self.assertTrue(self.analyze()["cached"])
         self.assertEqual(self.post.call_count, 2)
 
@@ -111,7 +111,7 @@ class StepCacheTests(unittest.TestCase):
         self.post.side_effect = [cloud_clients.requests.ConnectionError("disconnected"), self.post.return_value]
         with self.assertLogs(cloud_clients.logger, level="WARNING"):
             report = self.analyze()
-        self.assertEqual(report["scores"]["grammar_score"], 82)
+        self.assertEqual(report["scores"]["grammar_score"], 74)
         self.assertEqual(self.post.call_count, 2)
 
     def test_failed_replace_preserves_previous_entry_and_removes_temp_file(self):

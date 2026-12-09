@@ -7,6 +7,7 @@ import numpy as np
 import soundfile as sf
 
 from config import MAX_SECONDS, TARGET_SR
+from scoring import FLAT_SEMITONE_STD
 
 
 def load_mono_16k(path_or_bytes: Path | bytes) -> tuple[np.ndarray, int]:
@@ -259,19 +260,33 @@ def analyze_acoustics(wav_path: Path | bytes) -> dict:
         if len(valid_f0) >= 5:
             f0_mean = float(np.mean(valid_f0))
             f0_std = float(np.std(valid_f0))
+            median = float(np.median(valid_f0))
+            semitones = 12.0 * np.log2(valid_f0 / median) if median > 0 else None
+            f0_semitone_std = float(np.std(semitones)) if semitones is not None else None
         else:
-            f0_mean, f0_std = None, None
+            f0_mean, f0_std, f0_semitone_std = None, None, None
     except Exception:
-        f0_mean, f0_std, voiced_ratio = None, None, 0.0
+        f0_mean, f0_std, f0_semitone_std, voiced_ratio = None, None, None, 0.0
 
-    if f0_std is None:
-        tone_note = "Insufficient voiced frames for pitch estimation."
-    elif f0_std < 18.0:
-        tone_note = f"Pitch variation is relatively flat (F0 std = {f0_std:.1f} Hz); try adding vocal emphasis on key points."
-    elif f0_std > 55.0:
-        tone_note = f"Pitch variation is dynamic (F0 std = {f0_std:.1f} Hz); expressive delivery."
+    if f0_semitone_std is None:
+        tone_note = "Insufficient voiced frames for a relative pitch estimate."
+    elif f0_semitone_std < FLAT_SEMITONE_STD:
+        tone_note = (
+            f"Pitch spread is {f0_semitone_std:.1f} semitones around this speaker's median "
+            f"(F0 std {f0_std:.1f} Hz), below {FLAT_SEMITONE_STD}. "
+            "That does not show whether stress landed on the right words. "
+            "Do not call the delivery natural conversation or say the stress stands out."
+        )
+    elif f0_semitone_std > 7.0:
+        tone_note = (
+            f"Pitch spread is wide ({f0_semitone_std:.1f} semitones, F0 std {f0_std:.1f} Hz). "
+            "Width alone does not prove the stress is on the right words."
+        )
     else:
-        tone_note = f"Pitch variation is moderate and natural (F0 std = {f0_std:.1f} Hz)."
+        tone_note = (
+            f"Pitch spread is {f0_semitone_std:.1f} semitones (F0 std {f0_std:.1f} Hz). "
+            "This is not a stress-placement score."
+        )
 
     # Spectral descriptors (MFCC + timbre) over speech frames. These are
     # descriptive evidence for the Audio-LLM prompt, not a quality verdict.
@@ -297,6 +312,7 @@ def analyze_acoustics(wav_path: Path | bytes) -> dict:
         "long_pause_count": len(long_pauses),
         "f0_mean_hz": round(f0_mean, 1) if f0_mean is not None else None,
         "f0_std_hz": round(f0_std, 1) if f0_std is not None else None,
+        "f0_semitone_std": round(f0_semitone_std, 2) if f0_semitone_std is not None else None,
         "voiced_ratio": round(voiced_ratio, 3),
         "tone_note": tone_note,
         "clipped_ratio": round(clipped_ratio, 5),

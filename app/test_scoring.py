@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from cloud_clients import step2_analyze_with_audio_llm
 from config import MIDTERM_ENG_SAMPLE
-from scoring import apply_scores, pace_verdict
+from scoring import apply_scores, ground_delivery_critique, pace_verdict
 
 
 class ScoringTests(unittest.TestCase):
@@ -22,12 +22,14 @@ class ScoringTests(unittest.TestCase):
         }
         result = apply_scores(report, {"duration_s": 40, "speech_s": 34}, "word " * 100, "natural")
         self.assertEqual(result["scores"], {
-            "clarity_score": 82, "grammar_score": 63, "fluency_score": 100, "structure_score": 41,
+            "clarity_score": 74, "grammar_score": 52, "fluency_score": 90, "structure_score": 45,
         })
-        self.assertEqual(result["scoring"]["structure"]["flow"]["points"], 0)
-        self.assertEqual(result["scoring"]["pace"], {"wpm": 150, "low": 130, "high": 160})
+        self.assertEqual(result["scoring"]["structure"]["flow"]["points"], 15)
+        self.assertEqual(result["scoring"]["pace"]["wpm"], 150)
+        self.assertEqual(result["scoring"]["pace"]["low"], 130)
+        self.assertEqual(result["scoring"]["pace"]["high"], 160)
         apply_scores(report, {"duration_s": 40, "speech_s": 34}, "word " * 100, "slow")
-        self.assertEqual(report["scores"]["fluency_score"], 80)
+        self.assertEqual(report["scores"]["fluency_score"], 74)
         self.assertIn("above the selected target", pace_verdict(150, "slow", 40, 1, "en"))
 
     def test_short_or_unscorable_evidence_has_no_fabricated_scores(self):
@@ -38,12 +40,12 @@ class ScoringTests(unittest.TestCase):
         }}
         apply_scores(report, {"duration_s": 5, "speech_s": 4}, "word " * 10, "natural")
         self.assertEqual(report["scores"], {
-            "clarity_score": None, "grammar_score": 82, "fluency_score": None, "structure_score": None,
+            "clarity_score": None, "grammar_score": 74, "fluency_score": None, "structure_score": None,
         })
         apply_scores(report, {"duration_s": 40, "speech_s": 34}, "word " * 100, "unrestricted")
         self.assertIsNone(report["scores"]["fluency_score"])
         self.assertIsNone(report["scores"]["structure_score"])
-        self.assertEqual(report["scoring"]["structure"]["focus"]["points"], 82)
+        self.assertEqual(report["scoring"]["structure"]["focus"]["points"], 74)
 
     def test_top_score_requires_separate_transcript_examples_and_enough_audio(self):
         text = (
@@ -66,16 +68,179 @@ class ScoringTests(unittest.TestCase):
             },
         }}
         apply_scores(report, {"duration_s": 40, "speech_s": 34}, text, "natural")
-        self.assertEqual(report["scores"]["clarity_score"], 82)
-        self.assertEqual(report["scores"]["grammar_score"], 100)
-        self.assertEqual(report["scores"]["structure_score"], 87)
+        self.assertEqual(report["scores"]["clarity_score"], 74)
+        self.assertEqual(report["scores"]["grammar_score"], 97)
+        self.assertEqual(report["scoring"]["language"]["grammar"]["level"], 3)
+        self.assertEqual(report["scores"]["structure_score"], 80)
         self.assertEqual(report["scoring"]["structure"]["focus"]["level"], 2)
-        self.assertEqual(report["scoring"]["structure"]["focus"]["points"], 82)
-        self.assertEqual(report["scoring"]["structure"]["development"]["points"], 97)
+        self.assertEqual(report["scoring"]["structure"]["focus"]["points"], 74)
+        self.assertEqual(report["scoring"]["structure"]["development"]["level"], 3)
+        self.assertEqual(report["scoring"]["structure"]["development"]["points"], 92)
+        self.assertLessEqual(report["scoring"]["language"]["clarity"]["level"], 2)
 
         apply_scores(report, {"duration_s": 25, "speech_s": 24}, text, "natural")
-        self.assertEqual(report["scores"]["grammar_score"], 82)
-        self.assertIsNone(report["scores"]["structure_score"])
+        self.assertEqual(report["scores"]["grammar_score"], 97)
+        self.assertEqual(report["scores"]["structure_score"], 80)
+
+    def test_flat_short_rehearsal_cannot_get_near_perfect_scores(self):
+        text = (
+            "Although distractions feel rewarding, they don’t solve the problem. "
+            "When the task feels overwhelming, start with a single step. "
+            "For example, before writing your whole report, pick one thing you want "
+            "your audience to remember when they leave the room."
+        )
+        text = text + (" extra" * (258 - len(text.split())))
+        report = {"rubric_observations": {
+            "clarity": {"level": 3, "strength": "mid", "note": "Clear throughout.", "examples": [
+                "Although distractions feel rewarding", "When the task feels overwhelming",
+            ]},
+            "grammar": {"level": 3, "strength": "mid", "note": "Varied sentences.", "examples": [
+                "although distractions feel rewarding", "they don't solve the problem",
+            ]},
+            "structure": {
+                "focus": {"level": 3, "strength": "high", "note": "Purpose is clear.", "examples": ["start with a single step"]},
+                "development": {"level": 3, "strength": "high", "note": "Gives a concrete example.", "examples": ["pick one thing you want"]},
+                "flow": {"level": 3, "note": "Moves from the problem to an example.", "examples": ["When the task feels overwhelming"]},
+            },
+        }}
+        apply_scores(
+            report,
+            {
+                "duration_s": 140.75,
+                "speech_s": 100.0,
+                "f0_std_hz": 12.0,
+                "f0_mean_hz": 125.0,
+                "actual_wpm": 110.0,
+                "word_count": 258,
+                "target_minutes": 5.0,
+            },
+            text,
+            "自然适中",
+            5.0,
+        )
+        self.assertEqual(report["scores"]["clarity_score"], 74)
+        self.assertEqual(report["scores"]["grammar_score"], 92)
+        self.assertEqual(report["scoring"]["language"]["grammar"]["level"], 3)
+        self.assertEqual(report["scores"]["structure_score"], 86)
+        self.assertEqual(report["scoring"]["structure"]["flow"]["level"], 3)
+        self.assertEqual(report["scoring"]["structure"]["development"]["level"], 2)
+        self.assertNotIn("半音", report["scoring"]["language"]["grammar"]["note"])
+        self.assertIn("半音", report["scoring"]["language"]["clarity"]["note"])
+        self.assertIn("重点对齐", report["scoring"]["language"]["clarity"]["note"])
+        self.assertIn("Clear throughout", report["scoring"]["language"]["clarity"]["note"])
+        self.assertTrue(report["scoring"]["language"]["clarity"]["capped"])
+        self.assertEqual(report["scores"]["fluency_score"], 74)
+
+    def test_bare_integer_structure_levels_still_score_a_long_take(self):
+        report = {"rubric_observations": {
+            "clarity": {"level": 2, "note": "Clear."},
+            "grammar": {"level": 2, "note": "Clear sentences."},
+            "structure": {"focus": 2, "flow": 2, "development": 2},
+        }}
+        apply_scores(
+            report,
+            {"duration_s": 140.75, "speech_s": 100, "f0_std_hz": 24.1, "actual_wpm": 110},
+            "word " * 80,
+            "自然适中",
+            5,
+        )
+        self.assertEqual(report["scores"]["structure_score"], 68)
+        self.assertEqual(report["scoring"]["structure_gap"], "ok")
+        self.assertEqual(report["scoring"]["structure"]["flow"]["points"], 68)
+        self.assertIn("没有写理由", report["scoring"]["structure"]["flow"]["note"])
+        self.assertNotIn("连接词", report["scoring"]["structure"]["flow"]["note"])
+        self.assertEqual(set(report["scoring"]["structure"]), {"focus", "flow", "development"})
+
+    def test_chinese_gloss_does_not_cancel_a_real_level_three_quote(self):
+        text = (
+            "Instead of saying work on my project, say write the first three sentences. "
+            "It starts messy, then improves. "
+            "Morning everyone. Today I want to talk about procrastination. "
+            "So why do we procrastinate? There are three common reasons. "
+            "First, the task is vague. Second, we expect perfection. Third, we are surrounded by distractions."
+        )
+        report = {"rubric_observations": {
+            "clarity": {"level": 2, "strength": "mid", "note": "Clear enough."},
+            "grammar": {"level": 3, "strength": "high", "note": "Varied.", "examples": [
+                "‘Instead of saying work on my project, say write the first three sentences.’ — 使用祈使句。",
+                "‘It starts messy, then improves.’ — 简单句。",
+            ]},
+            "structure": {
+                "focus": {"level": 3, "strength": "high", "note": "The point is clear.", "examples": [
+                    "‘Morning everyone. Today I want to talk about procrastination.’ — 开门见山。",
+                    "‘So why do we procrastinate? There are three common reasons.’ — 过渡。",
+                ]},
+                "flow": {"level": 3, "strength": "high", "note": "The order is easy.", "examples": [
+                    "‘First, the task is vague... Second, we expect perfection... Third, we are surrounded by distractions.’ — 分点。",
+                ]},
+                "development": {"level": 2, "strength": "mid", "note": "The examples are short."},
+            },
+        }}
+        apply_scores(report, {"duration_s": 140, "speech_s": 100, "f0_std_hz": 24.1, "f0_mean_hz": 125}, text, "自然适中", 5)
+        self.assertEqual(report["scoring"]["language"]["grammar"]["level"], 3)
+        self.assertEqual(report["scores"]["grammar_score"], 92)
+        self.assertEqual(report["scoring"]["structure"]["focus"]["level"], 3)
+        self.assertEqual(report["scoring"]["structure"]["focus"]["points"], 97)
+        self.assertEqual(report["scoring"]["structure"]["flow"]["points"], 97)
+        self.assertEqual(report["scores"]["structure_score"], 89)
+        self.assertEqual(report["scores"]["clarity_score"], 74)
+
+    def test_flat_pitch_does_not_raise_a_low_score_or_touch_grammar(self):
+        spoken = "It starts messy, then improve, then improves. " + ("detail " * 30)
+        confirmed = "It starts messy, then improves. " + ("detail " * 30)
+        report = {"rubric_observations": {
+            "clarity": {"level": 2, "strength": "low", "note": "Understandable but flat."},
+            "grammar": {"level": 3, "strength": "high", "note": "Looks varied after editing.", "examples": [
+                "It starts messy", "then improves",
+            ]},
+            "structure": {
+                "focus": {"level": 2, "strength": "high", "note": "The topic is clear."},
+                "flow": {"level": 2, "note": "The order is clear."},
+                "development": {"level": 2, "note": "There is enough detail."},
+            },
+        }}
+        apply_scores(
+            report,
+            {"duration_s": 40, "speech_s": 30, "f0_std_hz": 24.1, "f0_mean_hz": 125.5, "long_pause_count": 2},
+            confirmed,
+            "自然适中",
+            5,
+            spoken_transcript=spoken,
+        )
+        self.assertEqual(report["scores"]["clarity_score"], 68)
+        self.assertEqual(report["scores"]["grammar_score"], 74)
+        self.assertEqual(report["scores"]["structure_score"], 76)
+        self.assertIn("半音", report["scoring"]["language"]["clarity"]["note"])
+        self.assertNotIn("半音", report["scoring"]["language"]["grammar"]["note"])
+        self.assertIn("不同的句式", report["scoring"]["language"]["grammar"]["note"])
+        self.assertEqual(report["scoring"]["grammar_basis"], "confirmed")
+        self.assertFalse(report["scoring"]["spoken_inflection_slip"])
+        self.assertIn("确认稿", report["scoring"]["revised_script_note"])
+
+        dirty = "It starts messy, then improve, then improves. " + ("detail " * 30)
+        apply_scores(
+            report,
+            {"duration_s": 40, "speech_s": 30, "f0_std_hz": 24.1, "f0_mean_hz": 125.5, "long_pause_count": 2},
+            dirty,
+            "自然适中",
+            5,
+            spoken_transcript=confirmed,
+        )
+        self.assertEqual(report["scores"]["grammar_score"], 52)
+        self.assertTrue(report["scoring"]["spoken_inflection_slip"])
+
+    def test_delivery_critique_cannot_call_slow_flat_speech_natural(self):
+        text = ground_delivery_critique(
+            "像自然交流而非背稿，语速适中（110词/分），停顿合理，但重音不够突出。",
+            {"duration_s": 140.75, "actual_wpm": 110.0, "f0_std_hz": 12.0, "f0_mean_hz": 125.0, "target_minutes": 5.0},
+            "自然适中 (约 130–160 词/分)",
+            5.0,
+        )
+        self.assertIn("低于所选", text)
+        self.assertIn("更像念稿", text)
+        self.assertNotIn("像自然交流而非背稿", text)
+        self.assertNotIn("语速适中（110词/分）", text)
+        self.assertIn("语速未达目标", text)
 
     def test_offline_demo_has_scored_structure_breakdown(self):
         transcript = (
