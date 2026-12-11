@@ -427,7 +427,7 @@
     <!-- STEP 2 -->
     <section id="step2Card" class="card hidden">
       <h2>第 2 步：逐句核对转写（点句子就能改）</h2>
-      <p class="sub">橙色是卡壳重复，黄色是可能听错。点「建议修改」会直接改好这一句，页面不会跳走。</p>
+      <p class="sub">橙色标出卡壳或重复。黄色提示可能听错，请回听后选择采用候选、保留原转写或手动修改。</p>
       <div id="acousticsPreview" class="note-blue"></div>
       <div id="step2AudioBar"></div>
       <div id="segmentsContainer"></div>
@@ -542,12 +542,20 @@
               <button type="button" class="mini-btn" id="retryDemoBtn" data-report-tts="" data-tts-url="">🔊 听示范</button>
             </div>
           </div>
-          <label for="retryFileInput">上传你重新录的这一句（WAV / MP3 / M4A / OGG）</label>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px;">
+            <button type="button" class="primary" id="retryRecordBtn" style="margin:0;">开始录音</button>
+            <button type="button" class="mini-btn" id="retryStopBtn" style="margin:0;" disabled>停止录音</button>
+            <span class="sub hidden" id="retryRecMeter" style="margin:0;">
+              <span>正在录音...</span> <span id="retryRecTime">0.0</span>s
+            </span>
+          </div>
+          <label for="retryFileInput">也可以上传录音（WAV / MP3 / M4A / OGG）</label>
           <div id="retryDropZone" class="drop-zone">
             <input id="retryFileInput" type="file" accept=".wav,.mp3,.m4a,.ogg,audio/*" />
             <div class="drop-hint">拖拽音频文件到此处，或点击选择</div>
           </div>
-          <p class="sub" id="retryHint">尚未选择音频。</p>
+          <p class="sub" id="retryHint" role="status">尚未选择音频。</p>
+          <audio id="retryPreview" class="hidden" controls preload="metadata" aria-label="回听这次录音"></audio>
           <p class="sub">提交后将这段录音发送给阿里云 DashScope 转写，并比较用词。</p>
           <div style="margin-top:8px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
             <button type="button" class="primary" id="retrySubmitBtn" disabled>提交再评</button>
@@ -858,52 +866,82 @@
       return new Blob([buf], { type: "audio/wav" });
     }
 
-    document.getElementById("recBtn").addEventListener("click", async () => {
+    async function startWavRecording() {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let ctx;
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        ctx = new (window.AudioContext || window.webkitAudioContext)();
         const src = ctx.createMediaStreamSource(stream);
         const proc = ctx.createScriptProcessor(4096, 1, 1);
         const chunks = [];
-        proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-        src.connect(proc); proc.connect(ctx.destination);
-        recState = { stream, ctx, src, proc, chunks, t0: Date.now() };
+        proc.onaudioprocess = (event) => chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+        src.connect(proc);
+        proc.connect(ctx.destination);
+        return {
+          t0: Date.now(),
+          async stop({ discard = false } = {}) {
+            proc.onaudioprocess = null;
+            proc.disconnect();
+            src.disconnect();
+            stream.getTracks().forEach(track => track.stop());
+            await ctx.close();
+            if (discard) return null;
+            const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+            const merged = new Float32Array(total);
+            let offset = 0;
+            for (const chunk of chunks) {
+              merged.set(chunk, offset);
+              offset += chunk.length;
+            }
+            return encodeWav(merged, ctx.sampleRate);
+          },
+        };
+      } catch (err) {
+        stream.getTracks().forEach(track => track.stop());
+        if (ctx) await ctx.close().catch(() => {});
+        throw err;
+      }
+    }
+
+    document.getElementById("recBtn").addEventListener("click", async () => {
+      const button = document.getElementById("recBtn");
+      button.disabled = true;
+      try {
+        recState = await startWavRecording();
         document.getElementById("recMeter").classList.add("on");
         recTimer = setInterval(() => {
           document.getElementById("recTime").textContent = ((Date.now() - recState.t0) / 1000).toFixed(1);
         }, 100);
-        document.getElementById("recBtn").disabled = true;
         document.getElementById("stopBtn").disabled = false;
         setStatus("正在录音...");
       } catch (err) {
+        button.disabled = false;
         setStatus("无法打开麦克风：" + err.message);
       }
     });
 
     document.getElementById("stopBtn").addEventListener("click", async () => {
       if (!recState) return;
+      const recording = recState;
+      recState = null;
       clearInterval(recTimer);
       document.getElementById("recMeter").classList.remove("on");
-      recState.proc.disconnect(); recState.src.disconnect();
-      recState.stream.getTracks().forEach(t => t.stop());
-      const total = recState.chunks.reduce((a, c) => a + c.length, 0);
-      const merged = new Float32Array(total);
-      let off = 0;
-      for (const c of recState.chunks) { merged.set(c, off); off += c.length; }
-      const blob = encodeWav(merged, recState.ctx.sampleRate);
-      await recState.ctx.close();
-      recState = null;
-
-      resetAudioAnalysis();
-      currentBlob = blob;
-      useDemoSample = false;
-      mainPlayer.src = URL.createObjectURL(blob);
-      audioHint.textContent = "已录好本地音频，点击下方开始第 1 步。";
-      document.getElementById("recBtn").disabled = false;
       document.getElementById("stopBtn").disabled = true;
-      step1Btn.disabled = false;
-      document.getElementById("clearFileBtn").disabled = false;
-      setStatus("录音完成，可开始分析。");
+      try {
+        const blob = await recording.stop();
+        resetAudioAnalysis();
+        currentBlob = blob;
+        useDemoSample = false;
+        mainPlayer.src = URL.createObjectURL(blob);
+        audioHint.textContent = "已录好本地音频，点击下方开始第 1 步。";
+        step1Btn.disabled = false;
+        document.getElementById("clearFileBtn").disabled = false;
+        setStatus("录音完成，可开始分析。");
+      } catch (err) {
+        setStatus("无法保存录音：" + err.message);
+      } finally {
+        document.getElementById("recBtn").disabled = false;
+      }
     });
 
     async function convertFileToWav16k(file) {
@@ -1075,6 +1113,29 @@
       return String((seg.candidates && seg.candidates[0]) || seg.repeat_fix || "").trim();
     }
 
+    function resolveAsrReview(seg, idx, action) {
+      const review = seg.asr_review;
+      if (!review || (action === "apply" && !review.suggestion)) return;
+      const box = document.querySelector(`[data-seg-edit="${idx}"]`);
+      const card = box?.closest(".seg-box");
+      delete seg.asr_review;
+      seg.uncertain = false;
+      card?.classList.remove("uncertain");
+      card?.querySelectorAll("[data-asr-review]").forEach((element) => element.remove());
+      const practiceSuggestion = card?.querySelector(".seg-suggest");
+      if (action === "apply") {
+        userCorrections.push({ from: seg.text, to: review.suggestion, kind: "asr" });
+        seg.text = review.suggestion;
+        if (box) box.value = seg.text;
+        seg.candidates = [];
+        seg.repeat_fix = "";
+        practiceSuggestion?.remove();
+      } else if (practiceSuggestion) {
+        practiceSuggestion.hidden = false;
+      }
+      syncConfirmedFromSegments();
+    }
+
     function applySegmentSuggestion(idx, cand, data) {
       const segs = asObjects(data?.asr?.segments);
       const orig = segs[idx]?.text || "";
@@ -1123,35 +1184,53 @@
       segs.forEach((seg, idx) => {
         const div = document.createElement("div");
         const isRepeat = Boolean(seg.repeat || seg.filler);
-        const flagged = isRepeat || Boolean(seg.uncertain);
-        div.className = "seg-box" + (seg.uncertain ? " uncertain" : "") + (isRepeat ? " repeat" : "");
+        const review = seg.asr_review;
+        const uncertain = Boolean(review || seg.uncertain);
+        const flagged = isRepeat || uncertain;
+        div.className = "seg-box" + (uncertain ? " uncertain" : "") + (isRepeat ? " repeat" : "");
         const start = Number(seg.start_s ?? NaN);
         const end = Number(seg.end_s ?? NaN);
         const duration = Number(ac.duration_s);
-        const canSlice = data.audio_id && Number.isFinite(start) && Number.isFinite(end) &&
-          start >= 0 && end > start && end <= duration;
-        let html = `<div><strong>[${escHtml(String(seg.start_s ?? "—"))}s – ${escHtml(String(seg.end_s ?? "—"))}s]</strong>`;
+        const canSeek = Number.isFinite(start) && start >= 0 && start < duration;
+        const hasRange = canSeek && Number.isFinite(end) && end > start && end <= duration;
+        const timingLabel = hasRange ? `${escHtml(start)}s – ${escHtml(end)}s` : `${escHtml(start)}s`;
+        let html = `<div>${canSeek ? `<span class="sub">${seg.timing_verified === true && hasRange ? "" : "<span>约</span> "}${timingLabel}</span>` : ""}`;
         if (isRepeat) html += ` <span class="seg-tag repeat">卡壳重复</span>`;
-        if (seg.uncertain) html += ` <span class="seg-tag uncertain">可能听错</span>`;
+        if (uncertain) html += ` <span class="seg-tag uncertain"${review ? " data-asr-review" : ""}>可能听错</span>`;
         html += `</div>`;
         if (isRepeat && seg.repeat_reason) {
           html += `<div class="sub seg-reason" style="margin-top:4px;">${escHtml(seg.repeat_reason)}</div>`;
         }
         html += `<textarea data-seg-edit="${idx}">${escHtml(seg.text || "")}</textarea>`;
+        if (review) {
+          html += `<div data-asr-review class="sub"><span>请回听核对</span> ${escHtml(review.heard)}</div>`;
+          if (review.reason) html += `<div data-asr-review class="sub">${escHtml(review.reason)}</div>`;
+          if (review.suggestion) {
+            html += `<div data-asr-review class="sub"><span>候选用词</span> ${escHtml(review.candidate)}</div>`;
+          }
+          html += `<div data-asr-review style="margin-top:6px;">
+            ${review.suggestion ? '<button type="button" class="mini-btn" data-review-action="apply">采用候选</button>' : ''}
+            <button type="button" class="mini-btn" data-review-action="keep">保留原转写</button>
+          </div>`;
+        }
         const suggestion = suggestionForSegment(seg);
         if (flagged && suggestion) {
-          if (seg.uncertain && seg.reason) {
+          if (!review && seg.uncertain && seg.reason) {
             html += `<div class="sub seg-reason">存疑原因：${escHtml(seg.reason)}</div>`;
           }
-          html += `<div class="seg-suggest" style="margin-top:6px;">`;
+          html += `<div class="seg-suggest" style="margin-top:6px;"${review ? " hidden" : ""}>`;
           html += `<button type="button" class="cand-btn" data-idx="${idx}" data-cand="${escHtml(suggestion)}">建议修改：${escHtml(suggestion)}</button>`;
           html += `</div>`;
         }
-        if (flagged && canSlice) {
-          const sliceUrl = `/slice-audio?file=${encodeURIComponent(data.audio_id)}&start=${Math.max(0, start - 0.15)}&end=${Math.min(duration, end + 0.25)}`;
-          html += `<div style="margin-top:6px;"><button type="button" class="mini-btn" data-transcript-audio="${escHtml(sliceUrl)}">🎙️ 听这一句</button></div>`;
+        if (flagged && data.audio_url) {
+          const url = originalRecordingUrl(data.audio_url, canSeek ? Math.max(0, start - 1) : null);
+          const label = canSeek && start > 1 ? "从附近播放原录音" : "听整段原录音";
+          html += `<div style="margin-top:6px;"><button type="button" class="mini-btn" data-transcript-audio="${escHtml(url)}">${label}</button></div>`;
         }
         div.innerHTML = html;
+        div.querySelectorAll("[data-review-action]").forEach((button) => {
+          button.addEventListener("click", () => resolveAsrReview(seg, idx, button.dataset.reviewAction));
+        });
         container.appendChild(div);
       });
 
@@ -1167,11 +1246,15 @@
           const after = box.value;
           segs[idx].text = after;
           if (before.trim() !== after.trim()) {
-            userCorrections.push({ from: before, to: after });
+            const correction = { from: before, to: after };
+            if (segs[idx].asr_review) correction.kind = "asr";
+            userCorrections.push(correction);
+            delete segs[idx].asr_review;
             segs[idx].uncertain = false;
             segs[idx].repeat = false;
+            segs[idx].filler = false;
             box.closest(".seg-box")?.classList.remove("uncertain", "repeat");
-            box.closest(".seg-box")?.querySelectorAll(".seg-tag, .seg-reason, .seg-suggest").forEach((el) => el.remove());
+            box.closest(".seg-box")?.querySelectorAll(".seg-tag, .seg-reason, .seg-suggest, [data-asr-review]").forEach((el) => el.remove());
           }
           syncConfirmedFromSegments();
         };
@@ -1194,17 +1277,32 @@
 
     function playUrl(url) {
       window.speechSynthesis?.cancel();
-      clipPlayer.src = url;
-      clipPlayer.play().catch(() => {});
+      clipPlayer.pause();
+      clipPlayer.onloadedmetadata = null;
+      const seek = /^(.+)#t=(\d+(?:\.\d+)?)$/.exec(url);
+      if (seek) {
+        clipPlayer.onloadedmetadata = () => {
+          clipPlayer.onloadedmetadata = null;
+          clipPlayer.currentTime = Math.min(Number(seek[2]), Math.max(0, clipPlayer.duration - 0.1));
+          clipPlayer.play().catch(() => {});
+        };
+      }
+      clipPlayer.src = seek ? seek[1] : url;
+      if (!seek) clipPlayer.play().catch(() => {});
     }
 
-    function deliveryPlaybackButton(flag) {
-      if (flag.orig_slice_url) {
-        const label = flag.orig_clip_verified ? "回听已核对原声" : "回听原声片段（参考）";
-        return `<button type="button" class="mini-btn" onclick="playUrl('${flag.orig_slice_url}')">🎙️ ${label}</button>`;
+    function originalRecordingUrl(url, seek) {
+      return Number.isFinite(seek) && seek > 0 ? `${url}#t=${seek.toFixed(2)}` : url;
+    }
+
+    function originalPlaybackButton(flag) {
+      if (flag.orig_clip_verified && flag.orig_slice_url) {
+        return `<button type="button" class="mini-btn" onclick="playUrl('${flag.orig_slice_url}')">🎙️ 回听已核对原声</button>`;
       }
       if (flag.orig_audio_url) {
-        return `<button type="button" class="mini-btn" onclick="playUrl('${flag.orig_audio_url}')">🎙️ 听整段原录音</button>`;
+        const url = originalRecordingUrl(flag.orig_audio_url, flag.orig_seek_s);
+        const label = url === flag.orig_audio_url ? "听整段原录音" : "从附近播放原录音";
+        return `<button type="button" class="mini-btn" onclick="playUrl('${url}')">${label}</button>`;
       }
       return '<span class="sub">未能定位这段原声</span>';
     }
@@ -1275,6 +1373,12 @@
 
     step2Btn.addEventListener("click", async () => {
       if (!currentStep1 || step2Btn.disabled) return;
+      const pendingReview = document.querySelector("#segmentsContainer [data-review-action]");
+      if (pendingReview) {
+        setStatus("请先处理标为「可能听错」的片段，再生成报告。");
+        pendingReview.focus();
+        return;
+      }
       const analyzedAudio = currentStep1;
       step2Btn.disabled = true;
       setStatus("正在调用 Audio-LLM 直听原音频并生成诊断报告...");
@@ -1342,10 +1446,10 @@
     }
 
     function renderSegmentPace(ac) {
-      const segs = asObjects(currentStep1?.asr?.segments);
+      const segs = asObjects(currentStep1?.asr?.segments).filter((seg) => seg.timing_verified === true);
       const overall = Number(ac.actual_wpm);
       if (!segs.length) {
-        return `<div class="sub" style="margin-top:6px;">这次没有分句时间，只能看整段平均。</div>`;
+        return `<div class="sub" style="margin-top:6px;">目前只显示整段平均语速，句子起止时间尚未核对。</div>`;
       }
       const rows = [];
       segs.forEach((seg) => {
@@ -1541,11 +1645,11 @@
       const d = item.data;
       if (item.kind === "red") {
         return `
-          <div><span class="word-red">${escHtml(d.word)}</span> <span class="sub">[${d.start_s}s – ${d.end_s}s]</span> <span>${d.source === "user_correction" ? "听写听成了别的词" : "模型另外标出，不是音素打分"}</span></div>
+          <div><span class="word-red">${escHtml(d.word)}</span> <span>${d.source === "user_correction" ? "听写听成了别的词" : "模型另外标出，不是音素打分"}</span></div>
           <div style="margin-top:6px;"><strong>问题：</strong>${escHtml(d.issue)}</div>
           <div class="sub"><strong>建议：</strong>${escHtml(d.tip)}</div>
           <div style="margin-top:6px;">
-            <button type="button" class="mini-btn" onclick="playUrl('${d.orig_slice_url}')">🎙️ 听我刚才原声</button>
+            ${originalPlaybackButton(d)}
             ${reportTtsButton(d.word, "听标准发音", d.tts)}
           </div>`;
       }
@@ -1555,7 +1659,7 @@
           <div style="margin-top:6px;"><strong>建议断句：</strong>${escHtml(d.suggested_break || d.phrase)}</div>
           <div class="sub">${escHtml(d.issue)}</div>
           <div style="margin-top:6px;">
-            ${deliveryPlaybackButton(d)}
+            ${originalPlaybackButton(d)}
             ${reportTtsButton(d.suggested_break || d.phrase, "听示范断句", d.tts)}
           </div>`;
       }
@@ -1826,7 +1930,9 @@
         "3.4": "语言和稿子结构共用一张表：2 级中位是 74，表示听得懂的合格。3 级是 86 / 92 / 97。语法和稿子结构可以拿到 3 级，但要有确认稿里的原句；语法还要看出两种不同句式。清晰度没有逐词重点对齐，最高停在 2 级。语法只看第一轮确认稿，已经改掉的口误不计。音高只压清晰度。结构三项缺一就留空。",
         "3.5": "语言和稿子结构共用一张表：2 级中位是 74，表示听得懂的合格。3 级是 86 / 92 / 97。语法和稿子结构可以拿到 3 级，但要有确认稿里的原句；语法还要看出两种不同句式。清晰度没有逐词重点对齐，最高停在 2 级。语法只看第一轮确认稿。确认稿里若还留着词形重复、主谓不一致、a/an 用错或 did 加过去式，语法最高记 1 级。音高只在中间 80% 窄于半个八度时压低清晰度，不改语法和结构。",
         "3.6": "语言和稿子结构共用一张表：2 级中位是 74，表示听得懂的合格。3 级是 86 / 92 / 97。清晰度、语法、稿子结构都可以到 3 级，但摘录必须在确认稿里；语法还要看出两种不同句式。系统没有逐词重音对齐，不会因此封死清晰度的 3 级。a/an 用错只是不记语法 3 级。词形重复、主谓不一致、did 加过去式仍把语法压到 1 级。音高只在中间 80% 窄于半个八度时，把清晰度的「高」降成「中」。",
+        "3.7": "语法按确认稿评分。基础分达到 2 级及以上时，每处 a/an 错误扣 2 分，系统能确认的词形重复、主谓不一致或 did 用法错误每处扣 4 分，合计最多扣 12 分。基础分已是 0 或 1 级时，只提示这些错误。",
       };
+      const usesMeasuredPace = ["3.3", "3.4", "3.5", "3.6", "3.7"].includes(scoring.version);
       const rubricExplanation = rubricExplanations[scoring.version] ||
         "同一档内，表现越稳定，分数越高。结构看听众能否抓住重点、跟上思路、听明白关键内容。故事、演示、讨论等形式都适用。";
       document.getElementById("scoreEvidenceBody").innerHTML = `
@@ -1836,17 +1942,20 @@
         <p class="sub">${pace}</p>
         ${scoring.revised_script_note ? `<p class="sub">${escHtml(scoring.revised_script_note)}</p>` : ""}
         <p class="sub">${rubricExplanation}</p>
-        ${scoring.version === "3.3" || scoring.version === "3.4" || scoring.version === "3.5" || scoring.version === "3.6"
+        ${usesMeasuredPace
           ? '<p class="sub">语速落在所选区间得 90；没有超过 1.2 秒的长停顿再记 100。每偏出 10 词/分扣 8 分。分数只解释整段平均，说话时的词/分和长停顿写在旁边。</p>'
           : (legacyRubric ? "" : '<p class="sub">语速在目标内得 100 分，每偏离 1 词/分扣 1 分。</p>')}
-        <p class="sub">${scoring.version === "3.3" || scoring.version === "3.4" || scoring.version === "3.5" || scoring.version === "3.6"
+        <p class="sub">${usesMeasuredPace
           ? "证据不足时以「—」显示。语速至少需要 15 秒且 20 词。结构三项缺任何一项就留空，不补 0 分，也不补合格分。"
           : "证据不足时以「—」显示。语速评分至少需要 15 秒且 20 词，完整结构至少需要 30 秒且 40 词。"}</p>
         <ul>${criteria.map(([label, item]) => {
           const row = item && typeof item === "object" ? item : null;
           const shown = !row ? null : (legacyRubric ? (row.level == null ? null : `${row.level}/2`) : (row.points == null ? null : `${row.points}/100`));
+          const deduction = row?.deduction > 0
+            ? ` · <span>基础分</span> ${escHtml(row.base_points)} · <span>自动扣分</span> −${escHtml(row.deduction)}`
+            : "";
           return `
-          <li><strong>${label}</strong> ${shown == null ? "—" : `${shown}${row.capped ? " · 已按规则压低" : ""} · ${escHtml(row.note)}`}</li>
+          <li><strong>${label}</strong> ${shown == null ? "—" : `${shown}${deduction}${row.capped ? " · 已按规则压低" : ""} · ${escHtml(row.note)}`}</li>
         `;
         }).join("")}</ul>
       `;
@@ -1931,11 +2040,11 @@
       const pronCards = asObjects(r.pronunciation_flags).map((p) => {
         const redLabel = p.source === "user_correction" ? "听写听成了别的词" : "模型另外标出，不是音素打分";
         return `<div class="seg-box">
-          <span class="word-red">${escHtml(p.word)}</span> <span class="sub">[${p.start_s}s – ${p.end_s}s]</span> <span>${redLabel}</span>
+          <span class="word-red">${escHtml(p.word)}</span> <span>${redLabel}</span>
           <div style="margin-top:4px;">${escHtml(p.issue)}</div>
           <div class="sub">建议：${escHtml(p.tip)}</div>
           <div>
-            <button type="button" class="mini-btn" onclick="playUrl('${p.orig_slice_url}')">🎙️ 听我原声</button>
+            ${originalPlaybackButton(p)}
             ${reportTtsButton(p.word, "听标准发音", p.tts)}
           </div>
         </div>`;
@@ -1950,7 +2059,7 @@
         return `<div class="phrase-yellow">
           <div><strong>建议重音与断句：</strong>${formatSpokenMarkup(d.suggested_break || d.phrase)}</div>
           <div class="sub">${d.orig_slice_url ? `[${d.start_s}s – ${d.end_s}s] ` : ""}${escHtml(d.issue)}</div>
-          ${deliveryPlaybackButton(d)}
+          ${originalPlaybackButton(d)}
           ${reportTtsButton(d.suggested_break || d.phrase, "听示范断句", d.tts)}
           <button type="button" class="mini-btn" onclick="openRetryModal(${idx})">🎤 重录这句再评</button>
         </div>`;
@@ -1994,15 +2103,56 @@
     let retryTargetText = "";
     let retryBlob = null;
     let retryRevision = 0;
+    let retryRecorder = null;
+    let retryRecTimer = null;
+    let retryPreviewUrl = "";
     const retryOverlay = document.getElementById("retryOverlay");
     const retrySubmitBtn = document.getElementById("retrySubmitBtn");
+    const retryRecordBtn = document.getElementById("retryRecordBtn");
+    const retryStopBtn = document.getElementById("retryStopBtn");
+    const retryRecMeter = document.getElementById("retryRecMeter");
+    const retryRecTime = document.getElementById("retryRecTime");
+    const retryHint = document.getElementById("retryHint");
+    const retryPreview = document.getElementById("retryPreview");
     const retryResult = document.getElementById("retryResult");
+
+    function clearRetryPreview() {
+      if (!retryPreviewUrl) return;
+      retryPreview.pause();
+      retryPreview.removeAttribute("src");
+      retryPreview.load();
+      retryPreview.classList.add("hidden");
+      URL.revokeObjectURL(retryPreviewUrl);
+      retryPreviewUrl = "";
+    }
+
+    function useRetryAudio(audio, message) {
+      clearRetryPreview();
+      retryBlob = audio;
+      retryPreviewUrl = URL.createObjectURL(audio);
+      retryPreview.src = retryPreviewUrl;
+      retryPreview.classList.remove("hidden");
+      retryHint.textContent = message;
+      retrySubmitBtn.disabled = false;
+    }
+
+    function takeRetryRecorder() {
+      const recorder = retryRecorder;
+      retryRecorder = null;
+      clearInterval(retryRecTimer);
+      retryRecMeter.classList.add("hidden");
+      retryStopBtn.disabled = true;
+      return recorder;
+    }
 
     function resetRetryFile() {
       retryRevision++;
+      takeRetryRecorder()?.stop({ discard: true }).catch(() => {});
+      clearRetryPreview();
       retryBlob = null;
       document.getElementById("retryFileInput").value = "";
-      document.getElementById("retryHint").textContent = "尚未选择音频。";
+      retryHint.textContent = "尚未选择音频。";
+      retryRecordBtn.disabled = false;
       retrySubmitBtn.disabled = true;
       retrySubmitBtn.textContent = "提交再评";
       document.getElementById("retryClearBtn").disabled = true;
@@ -2037,30 +2187,87 @@
       closeRetryModal();
     });
 
-    async function handleRetryFile(f) {
-      if (!f || !retryOverlay.open) return;
-      const revision = ++retryRevision;
-      retryBlob = null;
-      retrySubmitBtn.disabled = true;
-      retrySubmitBtn.textContent = "提交再评";
-      retryResult.innerHTML = "";
-      document.getElementById("retryClearBtn").disabled = false;
-      if (f.name.toLowerCase().endsWith(".wav")) {
-        retryBlob = f;
-        document.getElementById("retryHint").textContent = "已载入：" + f.name;
-        retrySubmitBtn.disabled = false;
+    retryRecordBtn.addEventListener("click", async () => {
+      if (!retryOverlay.open || retryRecordBtn.disabled) return;
+      if (document.getElementById("recBtn").disabled) {
+        retryHint.textContent = "请先停止工作台的录音。";
         return;
       }
-      document.getElementById("retryHint").textContent = "正在浏览器本地转换为 16 kHz WAV…";
+      const revision = ++retryRevision;
+      retryRecordBtn.disabled = true;
+      retrySubmitBtn.disabled = true;
+      retrySubmitBtn.textContent = "提交再评";
+      document.getElementById("retryClearBtn").disabled = false;
+      retryResult.innerHTML = "";
+      retryHint.textContent = "正在等待麦克风授权…";
+      try {
+        const recorder = await startWavRecording();
+        if (revision !== retryRevision) {
+          await recorder.stop({ discard: true });
+          return;
+        }
+        window.speechSynthesis?.cancel();
+        clipPlayer.pause();
+        clearRetryPreview();
+        retryBlob = null;
+        document.getElementById("retryFileInput").value = "";
+        retryRecorder = recorder;
+        retryStopBtn.disabled = false;
+        retryRecTime.textContent = "0.0";
+        retryRecMeter.classList.remove("hidden");
+        retryRecTimer = setInterval(() => {
+          retryRecTime.textContent = ((Date.now() - recorder.t0) / 1000).toFixed(1);
+        }, 100);
+        retryHint.textContent = "请念目标句，读完后点「停止录音」。";
+      } catch (err) {
+        if (revision !== retryRevision) return;
+        retryHint.textContent = "无法打开麦克风：" + err.message;
+        retryRecordBtn.disabled = false;
+        retrySubmitBtn.disabled = !retryBlob;
+        document.getElementById("retryClearBtn").disabled = !retryBlob;
+      }
+    });
+
+    retryStopBtn.addEventListener("click", async () => {
+      const recorder = takeRetryRecorder();
+      if (!recorder) return;
+      const revision = retryRevision;
+      try {
+        const blob = await recorder.stop();
+        if (revision !== retryRevision) return;
+        if (blob.size <= 44) {
+          retryHint.textContent = "没有录到音频，请再录一次。";
+          return;
+        }
+        const file = new File([blob], "sentence.wav", { type: "audio/wav" });
+        useRetryAudio(file, "录音完成，可以先回听再提交。");
+      } catch (err) {
+        if (revision === retryRevision) retryHint.textContent = "无法保存录音：" + err.message;
+      } finally {
+        if (revision === retryRevision) {
+          retryRecordBtn.disabled = false;
+          document.getElementById("retryClearBtn").disabled = !retryBlob;
+        }
+      }
+    });
+
+    async function handleRetryFile(f) {
+      if (!f || !retryOverlay.open) return;
+      resetRetryFile();
+      const revision = retryRevision;
+      document.getElementById("retryClearBtn").disabled = false;
+      if (f.name.toLowerCase().endsWith(".wav")) {
+        useRetryAudio(f, "已载入：" + f.name);
+        return;
+      }
+      retryHint.textContent = "正在浏览器本地转换为 16 kHz WAV…";
       try {
         const converted = await convertFileToWav16k(f);
         if (revision !== retryRevision) return;
-        retryBlob = converted;
-        document.getElementById("retryHint").textContent = "已自动转为 WAV：" + retryBlob.name;
-        retrySubmitBtn.disabled = false;
+        useRetryAudio(converted, "已自动转为 WAV：" + converted.name);
       } catch (err) {
         if (revision !== retryRevision) return;
-        document.getElementById("retryHint").textContent = "该音频格式无法在浏览器解码：" + err.message;
+        retryHint.textContent = "该音频格式无法在浏览器解码：" + err.message;
       }
     }
 

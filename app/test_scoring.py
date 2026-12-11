@@ -227,7 +227,7 @@ class ScoringTests(unittest.TestCase):
             5,
             spoken_transcript=confirmed,
         )
-        self.assertEqual(report["scores"]["grammar_score"], 52)
+        self.assertEqual(report["scores"]["grammar_score"], 70)
         self.assertTrue(report["scoring"]["spoken_inflection_slip"])
         self.assertIn("两种词形", report["scoring"]["language"]["grammar"]["note"])
 
@@ -272,8 +272,8 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(report["scoring"]["language"]["grammar"]["level"], 2)
 
         cases = {
-            "He go to class and they goes home.": 52,
-            "We did finished the demo.": 52,
+            "He go to class and they goes home.": 66,
+            "We did finished the demo.": 70,
         }
         for text, expected in cases.items():
             scored = {"rubric_observations": {
@@ -294,9 +294,58 @@ class ScoringTests(unittest.TestCase):
             ]},
         }}
         apply_scores(scored, {"duration_s": 40, "speech_s": 30}, minor, "自然适中", 5)
-        self.assertEqual(scored["scoring"]["language"]["grammar"]["level"], 2)
-        self.assertEqual(scored["scores"]["grammar_score"], 74)
-        self.assertIn("不记 3 级", scored["scoring"]["language"]["grammar"]["note"])
+        self.assertEqual(scored["scoring"]["language"]["grammar"]["level"], 3)
+        self.assertEqual(scored["scores"]["grammar_score"], 88)
+        self.assertEqual(scored["scoring"]["language"]["grammar"]["deduction"], 4)
+
+    def test_hypotheticals_and_emphatic_did_keep_their_grammar_score(self):
+        cases = (
+            ("If I were you, I would wait.", 74, []),
+            ("I wish she really were here.", 74, []),
+            ("We did indeed finish on time.", 74, []),
+            ("We did succeed and they did proceed.", 74, []),
+            ("I did detailed research before the talk.", 74, []),
+            ("They asked whether I did. Finished slides were on the desk.", 74, []),
+            ("Did finished products pass inspection?", 74, []),
+            ("Why did finished products pass inspection?", 74, []),
+            ("Did they finished the demo?", 70, ["did 后面又用了过去式"]),
+            ("They was ready for the talk.", 70, ["主谓不一致"]),
+            ("We did indeed finished on time.", 70, ["did 后面又用了过去式"]),
+            ("We didn’t finish on time.", 74, []),
+            ("We didn’t finished on time.", 70, ["did 后面又用了过去式"]),
+        )
+        for sentence, points, issues in cases:
+            with self.subTest(sentence=sentence):
+                report = {"rubric_observations": {
+                    "grammar": {"level": 2, "strength": "mid", "note": "Clear sentences."},
+                }}
+                apply_scores(report, {"duration_s": 30, "speech_s": 25}, sentence, "")
+                self.assertEqual(report["scores"]["grammar_score"], points)
+                self.assertEqual(report["scoring"]["grammar_issues"], issues)
+
+    def test_grammar_deductions_accumulate_and_do_not_replace_the_base_level(self):
+        cases = (
+            ("We prepared a outline for today.", 2, 72, 2),
+            ("We did finished the demo.", 2, 70, 4),
+            ("We did finished the demo. We did started it early.", 2, 66, 8),
+            ("We did finished a outline and they was ready.", 2, 64, 10),
+            ("They was late. They was quiet. They was confused. They was tired.", 2, 62, 12),
+            ("We did finished the demo.", 1, 52, None),
+            ("We did finished the demo.", 0, 15, None),
+        )
+        for sentence, level, points, deduction in cases:
+            with self.subTest(sentence=sentence, level=level):
+                report = {"rubric_observations": {
+                    "grammar": {"level": level, "strength": "mid", "note": "Test evidence."},
+                }}
+                apply_scores(report, {"duration_s": 30, "speech_s": 25}, sentence, "")
+                grammar = report["scoring"]["language"]["grammar"]
+                self.assertEqual(report["scores"]["grammar_score"], points)
+                self.assertEqual(grammar["level"], level)
+                self.assertEqual(grammar.get("deduction"), deduction)
+                self.assertTrue(report["scoring"]["grammar_issues"])
+                if deduction is not None:
+                    self.assertEqual(grammar["base_points"], 74)
 
     def test_delivery_critique_cannot_call_slow_flat_speech_natural(self):
         text = ground_delivery_critique(

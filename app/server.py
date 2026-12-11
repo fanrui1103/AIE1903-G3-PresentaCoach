@@ -11,7 +11,7 @@ from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 from uuid import uuid4
 
 import soundfile as sf
@@ -19,6 +19,7 @@ import soundfile as sf
 from acoustic_metrics import analyze_acoustics, delivery_clip_bounds, load_mono_16k, slice_wav_bytes
 from cloud_clients import (
     _locate_flag_time,
+    _segment_bounds,
     forced_pronunciation_flags,
     merge_pronunciation_flags,
     step1_transcribe_and_check,
@@ -146,7 +147,7 @@ def _delivery_demo(
     """Prefer a verified comparison, with a pause-bounded clip for reference."""
     phrase = str(item.get("phrase") or "")
     demo = str(item.get("suggested_break") or phrase)
-    hint = float(item["start_s"]) if item.get("start_s") is not None else None
+    hint = _finite_float(item.get("start_s"))
     phrase_words = _spoken_words(phrase)
     spoken_transcript = _spoken_words(transcript)
     spoken_segments = [{**segment, "text": _spoken_words(segment.get("text") or "")} for segment in segments]
@@ -155,8 +156,7 @@ def _delivery_demo(
     if anchor:
         candidates.extend(
             segment["text"] for segment in segments
-            if float(segment["start_s"]) <= anchor[0] < float(segment["end_s"])
-            and segment.get("text")
+            if (span := _segment_bounds(segment)) and span[0] <= anchor[0] < span[1] and segment.get("text")
         )
     checked = set()
     reference = (demo, None, False)
@@ -183,7 +183,7 @@ def _delivery_demo(
             break
         if _spoken_words(heard) == words:
             return candidate, bounds, True
-    return reference
+    return (demo, None, False) if verify else reference
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -197,6 +197,39 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_recording(self, path: Path) -> None:
+        with path.open("rb") as audio:
+            size = audio.seek(0, 2)
+            start, end, status = 0, size - 1, 200
+            byte_range = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", self.headers.get("Range", ""))
+            if byte_range and any(byte_range.groups()):
+                low, high = byte_range.groups()
+                start = int(low) if low else max(0, size - int(high))
+                if low and high:
+                    end = min(end, int(high))
+                if start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                status = 206
+            length = end - start + 1
+            self.send_response(status)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(length))
+            self.send_header("Cache-Control", "no-store")
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            audio.seek(start)
+            try:
+                self.wfile.write(audio.read(length))
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                # Browsers cancel the previous range request when seeking again.
+                pass
 
     def _json(self, code: int, obj: dict) -> None:
         raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -287,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
             if not MIDTERM_ENG_SAMPLE.is_file():
                 self._json(404, {"error": "demo sample not found"})
                 return
-            self._send(200, MIDTERM_ENG_SAMPLE.read_bytes(), "audio/wav")
+            self._send_recording(MIDTERM_ENG_SAMPLE)
             return
 
         if path.startswith("/recording-audio/"):
@@ -296,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
             if wav_path is None:
                 self._json(404, {"error": "recording not found"})
                 return
-            self._send(200, wav_path.read_bytes(), "audio/wav")
+            self._send_recording(wav_path)
             return
 
         if path == "/slice-audio":
@@ -483,20 +516,23 @@ class Handler(BaseHTTPRequestHandler):
                     ),
                 )
 
-                # Attach original slice URL + TTS standard audio URL for flagged words & phrases
+                original_url = (
+                    "/sample-audio/eng_demo" if audio_id == "__midterm_eng__"
+                    else f"/recording-audio/{quote(audio_id, safe='')}"
+                )
+                duration = _finite_float(acoustics.get("duration_s"), 0)
+                spoken_confirmed = _spoken_words(confirmed_text)
+                spoken_segments = [{**segment, "text": _spoken_words(segment.get("text") or "")} for segment in segments]
+                # A text match gives an approximate place to start, not an isolated word clip.
                 for item in _dict_items(report.get("pronunciation_flags")):
-                    hint = _finite_float(item.get("start_s"))
                     loc = _locate_flag_time(
-                        str(item.get("word") or ""), confirmed_text, segments,
-                        hint,
+                        _spoken_words(item.get("word") or ""), spoken_confirmed, spoken_segments,
+                        None, allow_repeated=False,
                     )
-                    if loc:
-                        item["start_s"], item["end_s"] = round(loc[0], 2), round(loc[1], 2)
-                    s = _finite_float(item.get("start_s"), 0.0) or 0.0
-                    e = _finite_float(item.get("end_s"), s + 0.8) or (s + 0.8)
-                    item["orig_slice_url"] = (
-                        f"/slice-audio?file={audio_id}&start={max(0.0, s - 0.15):.2f}&end={e + 0.15:.2f}"
-                    )
+                    item["orig_audio_url"] = original_url
+                    item["orig_slice_url"] = ""
+                    item["orig_seek_s"] = round(max(0, loc[0] - 1.0), 2) if loc and loc[1] <= duration else None
+                    item["start_s"] = item["end_s"] = None
                     tts_info = synthesize_tts_clip(
                         str(item.get("word") or ""), prefix="word", voice=tts_voice
                     )
@@ -509,16 +545,17 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     item["orig_slice_url"] = ""
                     item["orig_clip_verified"] = verified
-                    item["orig_audio_url"] = (
-                        "/sample-audio/eng_demo" if audio_id == "__midterm_eng__"
-                        else f"/recording-audio/{audio_id}"
-                    )
+                    item["orig_audio_url"] = original_url
+                    item["orig_seek_s"] = None
                     item["suggested_break"] = demo
-                    if loc:
+                    item["start_s"] = item["end_s"] = None
+                    if verified and loc:
                         item["start_s"], item["end_s"] = loc
                         item["orig_slice_url"] = (
-                            f"/slice-audio?file={audio_id}&start={loc[0]:.2f}&end={loc[1]:.2f}&delivery=1"
+                            f"/slice-audio?file={quote(audio_id, safe='')}&start={loc[0]:.2f}&end={loc[1]:.2f}&delivery=1"
                         )
+                    elif loc and loc[1] <= duration:
+                        item["orig_seek_s"] = round(max(0, loc[0] - 1.0), 2)
                     item["tts"] = synthesize_tts_clip(demo, prefix="phrase", voice=tts_voice)
 
                 report["acoustics"] = acoustics

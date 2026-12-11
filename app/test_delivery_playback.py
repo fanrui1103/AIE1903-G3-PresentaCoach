@@ -53,6 +53,7 @@ class DeliveryPlaybackTest(unittest.TestCase):
                 patch.object(server, "step2_analyze_with_audio_llm",
                              side_effect=lambda **options: {
                                  "delivery_flags": [dict(flag) for flag in flags],
+                                 "pronunciation_flags": [{"word": "absent word"}, {"word": "model"}],
                                  "locale": options["locale"],
                              }),
                 patch.object(server, "transcribe_playback_clip", side_effect=recognize),
@@ -100,7 +101,7 @@ class DeliveryPlaybackTest(unittest.TestCase):
                     response = requests.post(base + "/api/step2_analyze", json=payload, timeout=5)
                     response.raise_for_status()
                     reference = response.json()["delivery_flags"][0]
-                    self.assertTrue(reference["orig_slice_url"])
+                    self.assertFalse(reference["orig_slice_url"])
                     self.assertFalse(reference["orig_clip_verified"])
                     self.assertEqual(reference["tts"]["voice"], "female")
                     self.assertEqual(actual_wavs, [])
@@ -118,12 +119,19 @@ class DeliveryPlaybackTest(unittest.TestCase):
                     self.assertEqual(matched["tts"]["text"], demo)
                     self.assertEqual(matched["tts"]["voice"], "male")
                     self.assertTrue(matched["orig_clip_verified"])
-                    self.assertTrue(mismatched["orig_slice_url"])
+                    self.assertFalse(mismatched["orig_slice_url"])
                     self.assertFalse(mismatched["orig_clip_verified"])
+                    self.assertIsNone(mismatched["orig_seek_s"])
                     self.assertFalse(unknown["orig_slice_url"])
                     full_recording = requests.get(base + unknown["orig_audio_url"], timeout=5)
                     full_recording.raise_for_status()
                     self.assertEqual(sf.info(io.BytesIO(full_recording.content)).duration, 6)
+                    ranged = requests.get(base + unknown["orig_audio_url"], headers={"Range": "bytes=100-199"}, timeout=5)
+                    self.assertEqual(ranged.status_code, 206)
+                    self.assertEqual(ranged.headers["Content-Range"], f"bytes 100-199/{len(full_recording.content)}")
+                    self.assertEqual(ranged.content, full_recording.content[100:200])
+                    invalid_range = requests.get(base + unknown["orig_audio_url"], headers={"Range": "bytes=999999-"}, timeout=5)
+                    self.assertEqual(invalid_range.status_code, 416)
                     self.assertEqual(corrected["tts"]["text"], sentence)
                     self.assertEqual(corrected["orig_slice_url"], matched["orig_slice_url"])
                     replay = requests.get(base + matched["orig_slice_url"], timeout=5)
@@ -137,6 +145,16 @@ class DeliveryPlaybackTest(unittest.TestCase):
                     self.assertAlmostEqual(np.count_nonzero(samples > 0.1) / rate, 3.0)
                     self.assertGreaterEqual(len(samples) - np.flatnonzero(samples > 0.1)[-1], 0.30 * rate)
                     self.assertFalse(np.any(samples < -0.1))
+                    missing, approximate = report["pronunciation_flags"]
+                    self.assertFalse(missing["orig_slice_url"])
+                    self.assertIsNone(missing["orig_seek_s"])
+                    self.assertFalse(approximate["orig_slice_url"])
+                    self.assertIsNotNone(approximate["orig_seek_s"])
+
+                    payload["segments"] = [{"text": payload["confirmed_transcript"], "start_s": None, "end_s": None}]
+                    response = requests.post(base + "/api/step2_analyze", json=payload, timeout=5)
+                    response.raise_for_status()
+                    self.assertTrue(all(not flag["orig_slice_url"] for flag in response.json()["delivery_flags"]))
                 finally:
                     httpd.shutdown()
                     worker.join()

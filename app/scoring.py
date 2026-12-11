@@ -4,7 +4,7 @@ import math
 import re
 from itertools import permutations
 
-RUBRIC_VERSION = "3.6"
+RUBRIC_VERSION = "3.7"
 # Shared scale: 60 pass, 70 mid, 80 good on the CUHKSZ percentage scale.
 # Level 2 mid is a solid pass (74), not "good". Level 3 stops at 97 because
 # nothing measured here can separate 97 from 100. An empty score is null, not 0.
@@ -45,13 +45,15 @@ RUBRIC_INSTRUCTIONS = (
     "to draw attention to key ideas. Clear diction by itself usually fits level 2. "
     "For level 3, explain what was audibly challenging and how the speaker handled it in each excerpt. "
     "Judge this from the audio without penalizing accents.\n"
-    "grammar: 0 = grammar errors obscure meaning; 1 = clear errors occur but meaning remains "
-    "clear; 2 = wording is grammatically sound, including ordinary simple sentences; "
+    "grammar: 0 = grammar errors obscure meaning; 1 = recurring or substantial grammar problems "
+    "make the script harder to follow; 2 = wording is generally sound and easy to follow, "
+    "including ordinary simple sentences and occasional slips; "
     "3 = accurate use of varied sentence constructions makes relationships between ideas clearer. "
     "For level 3, identify distinctly different constructions and what each one makes clearer. "
     "A series of correct everyday sentences usually fits level 2. "
     "Judge grammar only from the user-confirmed transcript. Ignore slips the speaker already corrected. "
-    "If an error is still in the confirmed transcript, score it. "
+    "Mention errors still in the confirmed transcript, but do not lower the level or strength for isolated slips "
+    "that leave the meaning clear. The app applies small point deductions for errors it can verify. "
     "Accept usual spoken contractions and fragments.\n"
     "Assess structure by what this audience can follow and understand, given the speaker's goal. "
     "A story, a live demonstration, a comparison, or a discussion can earn full marks. "
@@ -193,7 +195,6 @@ def _pitch_measurement_note(acoustics: dict) -> str:
 def rubric_ceilings(
     acoustics: dict,
     target_minutes: float | None = None,
-    grammar_ceiling: int = 3,
 ) -> dict[str, int]:
     """Clarity can reach level 3 from the audio.
 
@@ -201,11 +202,11 @@ def rubric_ceilings(
     not by itself block level 3. A narrow pitch contour can still stop clarity
     from being marked high. Grammar and structure need real quotes. Grammar
     also needs two different sentence shapes. A short take lowers only
-    development. A serious grammar error lowers grammar; a/an does not.
+    development.
     """
     ceilings = {
         "clarity": 3,
-        "grammar": min(3, grammar_ceiling),
+        "grammar": 3,
         "focus": 3,
         "flow": 3,
         "development": 3,
@@ -370,7 +371,7 @@ _REPAIR_GAP = {
     "uh", "um", "er", "hmm", "like", "just", "so", "i", "we", "it",
 }
 _DETERMINERS = {"a", "an", "the"}
-_ADVERBS = {"really", "just", "also", "always", "never", "often", "still", "already", "actually"}
+_ADVERBS = {"really", "just", "also", "always", "never", "often", "still", "already", "actually", "indeed"}
 _SINGULAR_SUBJECTS = {"he", "she", "it"}
 _PLURAL_SUBJECTS = {"we", "you", "they"}
 # Common verbs, not words from one script. Third-person form is the value.
@@ -397,12 +398,14 @@ def _inflection_pair(left: str, right: str) -> bool:
     return long[len(short):] in {"s", "es", "ed", "d", "ing"}
 
 
-def _inflection_repair(words: tuple[str, ...]) -> bool:
+def _inflection_repairs(words: tuple[str, ...]) -> int:
     """A restart still in the script, such as 'improve, then improves'.
 
     A noun used once in the singular and once in the plural is not a repair
     when either word sits after a, an, or the.
     """
+    count = 0
+    last_repair_end = -1
     for index, word in enumerate(words):
         for other_at in range(index + 1, min(index + 4, len(words))):
             other = words[other_at]
@@ -417,8 +420,12 @@ def _inflection_repair(words: tuple[str, ...]) -> bool:
                 continue
             if {word, other} == {"use", "used"} and "to" in between:
                 continue
-            return True
-    return False
+            # Count a chain of adjacent restarts once.
+            if index > last_repair_end:
+                count += 1
+            last_repair_end = max(last_repair_end, other_at)
+            break
+    return count
 
 
 def _content_after(words: tuple[str, ...], index: int) -> int | None:
@@ -430,74 +437,75 @@ def _content_after(words: tuple[str, ...], index: int) -> int | None:
     return cursor
 
 
-def _agreement_error(words: tuple[str, ...]) -> bool:
+def _agreement_errors(words: tuple[str, ...]) -> int:
     """he/she/it + base verb, or I/we/you/they + a third-person verb."""
+    count = 0
     for index, word in enumerate(words):
         verb_at = _content_after(words, index + 1)
         if verb_at is None:
             continue
         verb = words[verb_at]
+        # Singular 'were' can express a hypothetical, as in 'If I were you'.
         if word in _SINGULAR_SUBJECTS:
-            if verb in _BASE_TO_THIRD or verb in {"are", "were"}:
-                return True
+            if verb in _BASE_TO_THIRD or verb == "are":
+                count += 1
         elif word == "i":
-            if verb in _THIRD_TO_BASE or verb in {"is", "are", "were"}:
-                return True
+            if verb in _THIRD_TO_BASE or verb in {"is", "are"}:
+                count += 1
         elif word in _PLURAL_SUBJECTS:
             if verb in _THIRD_TO_BASE or verb in {"is", "was"}:
-                return True
-    return False
+                count += 1
+    return count
 
 
-def _article_error(words: tuple[str, ...]) -> bool:
+def _article_errors(words: tuple[str, ...]) -> int:
+    count = 0
     for index, word in enumerate(words[:-1]):
         nxt = words[index + 1]
         if word == "a" and (nxt in _AN_BEFORE_VOWEL_SOUND or (nxt[:1] in "aeio" and nxt not in _A_BEFORE_CONSONANT_SOUND)):
-            return True
+            count += 1
         if word == "an" and nxt[:1] not in "aeiou" and nxt not in _AN_BEFORE_VOWEL_SOUND:
-            return True
-    return False
+            count += 1
+    return count
 
 
-def _did_plus_past(words: tuple[str, ...]) -> bool:
-    return any(
-        word == "did" and nxt.endswith("ed") and len(nxt) > 4
-        for word, nxt in zip(words, words[1:])
-    )
+# A spelling suffix alone would catch base verbs such as 'succeed' and 'proceed'.
+_PAST_AFTER_DID = {
+    "asked", "called", "changed", "checked", "compared", "explained", "finished",
+    "helped", "learned", "looked", "needed", "opened", "started", "stopped",
+    "talked", "tried", "used", "waited", "wanted", "worked",
+}
 
 
-def _grammar_ceiling(issues: list[str]) -> int:
-    """a/an is a small slip: block level 3 only. Clearer errors block level 2."""
-    serious = [item for item in issues if item != "a/an 用错"]
-    if serious:
-        return 1
-    if issues:
-        return 2
-    return 3
+_SUBJECT_PRONOUNS = _SINGULAR_SUBJECTS | _PLURAL_SUBJECTS | {"i"}
 
 
-def _grammar_cap_note(issues: list[str]) -> str:
-    serious = [item for item in issues if item != "a/an 用错"]
-    if serious:
-        return "确认稿里还有语法问题：" + "、".join(serious) + "。语法最高记 1 级。"
-    if issues:
-        return "确认稿里有 a/an 用错。这种小错不把整段打成 1 级，只是不记 3 级。"
-    return ""
+def _did_plus_past_errors(words: tuple[str, ...]) -> int:
+    count = 0
+    for index, word in enumerate(words):
+        if word not in {"did", "didn't"}:
+            continue
+        verb_at = _content_after(words, index + 1)
+        # Require a nearby subject so an adjective in 'Did finished products pass?' is not a verb.
+        if verb_at is not None and words[verb_at] in _SUBJECT_PRONOUNS:
+            verb_at = _content_after(words, verb_at + 1)
+        elif index == 0 or words[index - 1] not in _SUBJECT_PRONOUNS:
+            continue
+        if verb_at is not None and words[verb_at] in _PAST_AFTER_DID:
+            count += 1
+    return count
 
 
-def _grammar_issues(text: str) -> list[str]:
-    """Clear errors still in the confirmed script. Patterns are general."""
-    words = _words(text)
-    issues = []
-    if _inflection_repair(words):
-        issues.append("同一词的两种词形还挨在一起")
-    if _agreement_error(words):
-        issues.append("主谓不一致")
-    if _article_error(words):
-        issues.append("a/an 用错")
-    if _did_plus_past(words):
-        issues.append("did 后面又用了过去式")
-    return issues
+def _grammar_findings(text: str) -> list[tuple[str, int, int]]:
+    """Return each detected issue with its occurrence count and point cost."""
+    sentences = re.split(r"[.!?;:]+", text)
+    clauses = [_words(clause) for sentence in sentences for clause in sentence.split(",")]
+    return [
+        ("同一词的两种词形还挨在一起", sum(_inflection_repairs(_words(sentence)) for sentence in sentences), 4),
+        ("主谓不一致", sum(map(_agreement_errors, clauses)), 4),
+        ("a/an 用错", sum(map(_article_errors, clauses)), 2),
+        ("did 后面又用了过去式", sum(map(_did_plus_past_errors, clauses)), 4),
+    ]
 
 
 _CLAUSE_MARKERS = {
@@ -567,8 +575,6 @@ def _observations(
         if level > ceiling:
             level = ceiling
             capped = True
-            if key == "grammar" and ceiling <= 2 and strength == "high":
-                strength = "mid"
         strength_cap = (strength_caps or {}).get(key)
         if strength_cap == "mid" and strength == "high":
             strength = "mid"
@@ -623,12 +629,11 @@ def apply_scores(
         minutes = float(minutes) if minutes is not None else None
     except (TypeError, ValueError):
         minutes = None
-    issues = _grammar_issues(transcript)
-    ceilings = rubric_ceilings(acoustics, minutes, _grammar_ceiling(issues))
+    findings = [finding for finding in _grammar_findings(transcript) if finding[1]]
+    issues = [label for label, _, _ in findings]
+    ceilings = rubric_ceilings(acoustics, minutes)
     flat = _is_flat_pitch(acoustics)
     cap_notes = {
-        "clarity": "",
-        "grammar": _grammar_cap_note(issues),
         "development": "录音短于目标时长的 60%，只压「关键内容讲透」。" if _is_short_take(acoustics, minutes) else "",
     }
     always_notes = {"clarity": _pitch_measurement_note(acoustics)} if flat else None
@@ -638,14 +643,22 @@ def apply_scores(
         evidence, ("clarity",), LANGUAGE_SCORES, confirmed_words, required=2,
         ceilings=ceilings,
         strength_caps={"clarity": "mid"} if flat else None,
-        cap_notes=cap_notes,
         always_notes=always_notes,
     ) if can_score_language else {}
     grammar = _observations(
         evidence, ("grammar",), LANGUAGE_SCORES, confirmed_words, required=2,
         ceilings=ceilings,
-        cap_notes=cap_notes,
     ) if can_score_language else {}
+    grammar_row = grammar.get("grammar")
+    if grammar_row and findings:
+        details = "、".join(f"{label}（{count} 处）" for label, count, _ in findings)
+        grammar_row["note"] += f" 确认稿里还有语法问题：{details}。"
+        # Levels 0 and 1 already account for substantial grammar problems.
+        if grammar_row["level"] >= 2:
+            deduction = min(12, sum(count * cost for _, count, cost in findings))
+            grammar_row["base_points"] = grammar_row["points"]
+            grammar_row["deduction"] = deduction
+            grammar_row["points"] -= deduction
     language = {**clarity, **grammar}
     structure = _observations(
         evidence.get("structure"), STRUCTURE_ITEMS, STRUCTURE_SCORES, confirmed_words, required=1,
