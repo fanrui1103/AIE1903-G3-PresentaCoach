@@ -8,6 +8,13 @@ CONFIRMED = "First we use a large model. It starts messy, then it improves. We d
 
 
 class CorrectionFlagTests(unittest.TestCase):
+    def test_asr_correction_is_not_pronunciation_evidence(self):
+        flags = forced_pronunciation_flags(
+            [{"from": "There was ready for the talk.", "to": "They was ready for the talk.", "kind": "asr"}],
+            "They was ready for the talk.",
+        )
+        self.assertEqual(flags, [])
+
     def test_replaced_word_is_locked_even_if_the_model_omits_it(self):
         forced = forced_pronunciation_flags(
             [{

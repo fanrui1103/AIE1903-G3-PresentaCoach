@@ -42,12 +42,18 @@ class StepCacheTests(unittest.TestCase):
         )
 
     def test_step1_reuses_asr_and_check_for_identical_audio(self):
-        transcript = "Hello there."
-        self.set_model_response({"segments": [{"text": transcript, "start_s": 0, "end_s": 3.5}]})
+        transcript = "I am we expect we expect to win."
+        self.set_model_response({"segments": [{
+            "text": transcript, "start_s": 0, "end_s": 3.5,
+            "asr_review": {"heard": "I am", "candidate": "Um,", "reason": "Check the opening sound."},
+        }]})
         with patch.object(cloud_clients, "_transcribe_audio", return_value=(transcript, [])) as asr:
             first = cloud_clients.step1_transcribe_and_check(self.wav, {"duration_s": 3.5}, "", 3.0, "")
             second = cloud_clients.step1_transcribe_and_check(self.wav, {"duration_s": 3.5}, "", 3.0, "")
         self.assertEqual(first["segments"], second["segments"])
+        self.assertEqual([segment["text"] for segment in first["segments"]], [transcript])
+        self.assertTrue(first["segments"][0]["repeat"])
+        self.assertEqual(first["segments"][0]["asr_review"]["suggestion"], "Um, we expect we expect to win.")
         self.assertTrue(second["cached"])
         asr.assert_called_once()
         self.post.assert_called_once()

@@ -26,8 +26,8 @@ from scoring import (
 )
 
 
-STEP_PROMPT_VERSION = "7"
-STEP2_PROMPT_VERSION = "17"
+STEP_PROMPT_VERSION = "10"
+STEP2_PROMPT_VERSION = "19"
 logger = logging.getLogger(__name__)
 
 
@@ -262,49 +262,46 @@ def _save_api_log(tag: str, model: str, summary: dict, response_obj: dict) -> No
     log_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _segment_bounds(segment: dict, duration: float = float("inf")) -> tuple[float, float] | None:
+    try:
+        start, end = float(segment.get("start_s")), float(segment.get("end_s"))
+    except (TypeError, ValueError):
+        return None
+    return (start, end) if 0 <= start < end <= duration and isfinite(end) else None
+
+
 def _realign_segments_to_acoustics(segments: list[dict], acoustics: dict) -> list[dict]:
-    """Fix LLM timestamp drift on long audio using measured VAD speech bounds and pauses."""
-    if not segments:
+    """Nudge nearby boundaries into silence without presenting pauses as word alignment."""
+    duration = float(acoustics.get("duration_s") or 0)
+    if not segments or duration <= 0:
         return segments
-    dur = float(acoustics.get("duration_s") or 0.0)
-    sp_start = float(acoustics.get("speech_start_s") or 0.0)
-    sp_end = float(acoustics.get("speech_end_s") or dur)
-    if dur <= 0.5 or sp_end <= sp_start:
-        return segments
+    speech_start = float(acoustics.get("speech_start_s") or 0)
+    speech_end = float(acoustics.get("speech_end_s") or duration)
+    bounds = [_segment_bounds(segment, duration + 0.015) for segment in segments]
+    pauses = [span for item in acoustics.get("pauses", []) if (span := _segment_bounds(item, duration))]
 
-    last_end = max(float(s.get("end_s") or 0.0) for s in segments)
-    # Realign if LLM compressed/drifted timestamps significantly (< 85% or > 105% of real speech end)
-    if sp_end * 0.85 <= last_end <= dur * 1.05:
-        return segments
+    for index in range(1, len(bounds)):
+        left, right = bounds[index - 1], bounds[index]
+        if left is None or right is None or abs(left[1] - right[0]) > 0.4:
+            continue
+        boundary = (left[1] + right[0]) / 2
+        nearby = [span for span in pauses if span[0] - 0.2 <= boundary <= span[1] + 0.2]
+        if len(nearby) == 1:
+            start_pause, end_pause = nearby[0]
+            if left[0] < start_pause < end_pause < right[1]:
+                bounds[index - 1] = (left[0], start_pause)
+                bounds[index] = (end_pause, right[1])
 
-    weights = [max(1, len(str(s.get("text") or "").split())) for s in segments]
-    total_w = float(sum(weights))
-    pause_mids = [
-        0.5 * (float(p["start_s"]) + float(p["end_s"]))
-        for p in (acoustics.get("pauses") or [])
+    if bounds[0] and 0 <= speech_start < bounds[0][1] and abs(bounds[0][0] - speech_start) <= 0.4:
+        bounds[0] = (speech_start, bounds[0][1])
+    if bounds[-1] and bounds[-1][0] < speech_end <= duration and abs(bounds[-1][1] - speech_end) <= 0.4:
+        bounds[-1] = (bounds[-1][0], speech_end)
+
+    return [
+        {**segment, "start_s": round(span[0], 2) if span else None,
+         "end_s": round(min(span[1], duration), 2) if span else None, "timing_verified": False}
+        for segment, span in zip(segments, bounds)
     ]
-
-    span = sp_end - sp_start
-    cur_t = sp_start
-    acc_w = 0.0
-    for i, seg in enumerate(segments):
-        seg["start_s"] = round(cur_t, 1)
-        acc_w += weights[i]
-        if i == len(segments) - 1:
-            end_t = sp_end
-        else:
-            raw_end = sp_start + span * (acc_w / total_w)
-            # Snap boundary to nearest real VAD pause within 2.5 s if available
-            snapped = raw_end
-            best_dist = 2.5
-            for pm in pause_mids:
-                if pm > cur_t + 0.5 and abs(pm - raw_end) < best_dist:
-                    best_dist = abs(pm - raw_end)
-                    snapped = pm
-            end_t = max(cur_t + 0.4, min(sp_end - 0.2, snapped))
-        seg["end_s"] = round(end_t, 1)
-        cur_t = end_t
-    return segments
 
 
 _WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
@@ -418,11 +415,40 @@ def _stumble_marks(text: str) -> dict:
     return {"repeat": False, "filler": False, "repeat_phrase": "", "repeat_fix": "", "repeat_reason": ""}
 
 
+def _validated_asr_review(text: str, review: object) -> dict | None:
+    """Bind a proposed hearing to one exact, unambiguous part of the original card."""
+    if not isinstance(review, dict) or not isinstance(review.get("heard"), str):
+        return None
+    heard = review["heard"].strip()
+    if not _norm_text(heard) or len(heard.split()) > 8:
+        return None
+    matches = list(re.finditer(r"(?<!\w)" + re.escape(heard) + r"(?!\w)", text, re.IGNORECASE))
+    if len(matches) != 1:
+        return None
+
+    match = matches[0]
+    proposed = review.get("candidate")
+    candidate = " ".join(proposed.split()) if isinstance(proposed, str) else ""
+    suggestion = ""
+    candidate_words = _norm_text(candidate)
+    if candidate_words and len(candidate.split()) <= 8 and candidate_words != _norm_text(heard):
+        suggestion = text[:match.start()] + candidate + text[match.end():]
+    return {
+        "heard": match.group(),
+        "candidate": candidate if suggestion else "",
+        "suggestion": suggestion,
+        "reason": str(review.get("reason") or "").strip(),
+    }
+
+
 def _finalize_segment(seg: dict) -> dict:
     """Keep one actually cleaned suggestion; drop copies of the original."""
     item = dict(seg or {})
     text = str(item.get("text") or "").strip()
     item["text"] = text
+    review = _validated_asr_review(text, item.pop("asr_review", None))
+    if review is not None:
+        item["asr_review"] = review
     item.update(_stumble_marks(text))
     local_fix = str(item.get("repeat_fix") or "").strip()
     omni_fix = str(item.get("fix") or "").strip()
@@ -494,7 +520,7 @@ def _best_verbatim_window(tokens: list[tuple[str, int, int]], needle: list[str])
                 continue
             extra += 1
             k += 1
-        if matched < max(2, int(m * 0.6)):
+        if matched < min(m, max(2, int(m * 0.6))):
             continue
         end = max(start + 1, k)
         score = matched * 10 - extra - abs(end - start - m)
@@ -505,48 +531,45 @@ def _best_verbatim_window(tokens: list[tuple[str, int, int]], needle: list[str])
 
 
 def _restore_verbatim_segments(verbatim: str, segments: list[dict]) -> list[dict]:
-    """Keep Omni timestamps, but put the actual spoken wording back into each card."""
+    """Use matched Omni segments as anchors for contiguous slices of the ASR text."""
     text = str(verbatim or "").strip()
     if not text:
-        return segments
+        return segments or []
     tokens = _token_spans(text)
-    if not tokens:
-        return segments
 
     restored: list[dict] = []
     cursor = 0
-    usable = [seg for seg in segments if isinstance(seg, dict)]
-    if not usable:
-        usable = [{}]
-    for i, seg in enumerate(usable):
+    start_char = 0
+    for seg in segments or []:
+        if not isinstance(seg, dict):
+            continue
         needle = [w.casefold() for w in _spoken_words(seg.get("text") or "")]
-        window = _best_verbatim_window(tokens[cursor:], needle) if needle else None
-        if window:
-            start_idx = cursor + window[0]
-            end_idx = cursor + window[1]
-            if i == len(usable) - 1:
-                end_idx = len(tokens)
-            start_char = tokens[start_idx][1]
-            end_char = tokens[min(len(tokens), end_idx) - 1][2]
-            spoken = text[start_char:end_char].strip()
-            cursor = end_idx
-        else:
-            spoken = str(seg.get("text") or "").strip()
-        item = dict(seg)
-        item["id"] = i
-        item["text"] = spoken or str(seg.get("text") or "").strip()
-        item["uncertain"] = bool(seg.get("uncertain"))
-        item["candidates"] = list(seg.get("candidates") or [])
-        item["reason"] = seg.get("reason") or ""
-        if seg.get("fix"):
-            item["fix"] = seg.get("fix")
-        restored.append(item)
+        window = _best_verbatim_window(tokens[cursor:], needle)
+        if window is None:
+            continue
 
-    if restored and cursor < len(tokens):
-        leftover = text[tokens[cursor][1]:].strip()
-        if leftover:
-            restored[-1]["text"] = (restored[-1]["text"] + " " + leftover).strip()
-    if not restored:
+        if restored:
+            previous_match_end = tokens[cursor - 1][2]
+            boundary = tokens[cursor + window[0]][1]
+            # Keep catchwords after a sentence break with the following sentence.
+            sentence_break = re.search(r"[.!?][\"”’']*\s+", text[previous_match_end:boundary])
+            if sentence_break:
+                boundary = previous_match_end + sentence_break.end()
+            restored[-1]["text"] = text[start_char:boundary].strip()
+            start_char = boundary
+
+        cursor += window[1]
+        restored.append({
+            **seg,
+            "id": len(restored),
+            "uncertain": bool(seg.get("uncertain")),
+            "candidates": list(seg.get("candidates") or []),
+            "reason": seg.get("reason") or "",
+        })
+
+    if restored:
+        restored[-1]["text"] = text[start_char:].strip()
+    else:
         for i, sentence in enumerate(_split_verbatim_sentences(text)):
             restored.append({
                 "id": i,
@@ -601,6 +624,8 @@ def _locate_flag_time(
     confirmed_transcript: str,
     segments: list[dict],
     timestamp_hint: float | None,
+    *,
+    allow_repeated: bool = True,
 ) -> tuple[float, float] | None:
     """Estimate a flag's position within its original VAD-aligned sentences."""
     needle = _norm_text(text)
@@ -611,7 +636,7 @@ def _locate_flag_time(
     # Match whole words and allow an occurrence to share words with another phrase.
     pattern = rf"(?=(?<!\w)({re.escape(needle)})(?!\w))"
     matches = list(re.finditer(pattern, confirmed))
-    if not matches:
+    if not matches or (len(matches) > 1 and not allow_repeated):
         return None
 
     original_parts = []
@@ -621,12 +646,11 @@ def _locate_flag_time(
         sentence = _norm_text(segment.get("text"))
         if not sentence:
             continue
-        start_s = float(segment["start_s"])
-        end_s = float(segment["end_s"])
         end = cursor + len(sentence)
         original_parts.append(sentence)
-        if 0 <= start_s < end_s and isfinite(end_s):
-            spans.append((cursor, end, start_s, end_s))
+        bounds = _segment_bounds(segment)
+        if bounds:
+            spans.append((cursor, end, *bounds))
         cursor = end + 1
 
     original = " ".join(original_parts)
@@ -786,14 +810,22 @@ def step1_transcribe_and_check(
         "Tasks:\n"
         "1. Split the verbatim transcript into sentence segments with approximate start_s and end_s timestamps within [0, duration].\n"
         "2. Copy each segment `text` as an EXACT substring of the verbatim transcript. Keep repeated words, fillers (uh/um), and restarts. Never tidy 'we expect we expect' into 'we expect'.\n"
-        "3. Listen to the audio and check against the transcript and keywords. Flag at most 1 to 3 segments (uncertain: true) ONLY if a word sounds unclear, ambiguous, or possibly misheard. Do NOT flag grammar slips, self-corrections, or repeats as uncertain.\n"
-        "4. If the speaker stumbled, repeated, or restarted (for example 'compare compare', 'we expect we expect', or 'then improve, then improves'), keep the verbatim `text` and put ONE cleaned intended sentence in `fix`. The fix must remove the stumble, not copy the original and not keep the repeat (wrong: 'then improves, then improves'; right: 'It starts messy, then it improves.').\n"
-        "5. For a truly uncertain mishearing, also put ONE cleaned intended sentence in `fix` / `candidates` — never two near-copies of the original.\n"
-        f"6. Give a short {_explanation_language(locale)} `reason` only when uncertain is true.\n\n"
+        "3. Compare the audio with the exact transcript in context. Review at most 3 segments if the audio and text disagree, "
+        "or if a phrase does not make sense in context and you cannot verify the words from audio. Set `asr_review.heard` to the shortest "
+        "unique exact substring that needs checking (1 to 8 words). Put only the proposed replacement words in `asr_review.candidate` "
+        "when supported by what you hear. Leave candidate empty when uncertain; context alone never justifies a replacement. "
+        "For example, if the audio has 'Um' but ASR says 'I am we expect we expect', review 'I am' and suggest 'Um', leaving the repeat untouched. "
+        "If the speaker really says 'They was ready' or 'We did finished', keep it as spoken and do not mark it as an ASR error. "
+        "A clearly heard grammatical error, accent, filler, or repetition alone is not evidence of a mishearing.\n"
+        "4. If the speaker stumbled, repeated, or restarted, keep `text` verbatim and use `fix` only for a separate practice suggestion. "
+        "Do not put the ASR replacement in `fix` or `candidates`. A repeat and an ASR review can coexist on the same line.\n"
+        f"5. Give a short {_explanation_language(locale)} reason for each `asr_review` saying what needs to be checked. "
+        "Use null when the transcript matches the audio.\n\n"
         "Return ONLY valid JSON:\n"
         "{\n"
         '  "segments": [\n'
-        '    {"id": 0, "start_s": 0.0, "end_s": 3.5, "text": "...", "uncertain": false, "candidates": [], "fix": "", "reason": ""}\n'
+        '    {"id": 0, "start_s": 0.0, "end_s": 3.5, "text": "...", "fix": "", '
+        '"asr_review": {"heard": "...", "candidate": "", "reason": "..."}}\n'
         "  ]\n"
         "}"
     )
@@ -910,7 +942,7 @@ def forced_pronunciation_flags(
     flags = []
     seen = set()
     for item in corrections or []:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or item.get("kind") == "asr":
             continue
         heard = str(item.get("from") or "")
         intended = str(item.get("to") or "")
@@ -1224,9 +1256,12 @@ def step2_analyze_with_audio_llm(
         f"Original ASR transcript: {raw_transcript}\n"
         f"User-confirmed transcript: {confirmed_transcript}\n"
         f"User transcript corrections (may reflect ASR errors): {json.dumps(user_corrections, ensure_ascii=False)}\n"
+        "Corrections marked kind=asr reconcile the transcript with the recording. Never use those changes alone "
+        "as evidence of a pronunciation or grammar error by the speaker. Only flag pronunciation supported by audio. "
         "Grammar in rubric_observations must quote the User-confirmed transcript, not the Original ASR transcript. "
         "Do not deduct for a slip the user already corrected. "
-        "If an error is still in the confirmed transcript, score that error. "
+        "Give corrections for errors still in the confirmed transcript. Keep occasional slips that leave meaning clear "
+        "within the same grammar level and strength because the app deducts points for patterns it verifies. "
         "Clarity may stay at level 3 when the recording supports it. "
         "Do not withhold level 3 only because this system has no word-level stress alignment. "
         "Grammar and structure may be level 3 when the examples are real quotes; grammar also needs two different sentence shapes. "

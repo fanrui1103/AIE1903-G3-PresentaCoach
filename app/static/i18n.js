@@ -24,6 +24,10 @@
       "Language and script structure share one scale. Level 2 mid is 74, a solid pass. Level 3 is 86, 92, or 97. Grammar and structure can reach it when the confirmed script contains the quoted lines, and grammar also needs two different sentence shapes. Clarity stops at level 2 because word stress is not aligned. Grammar uses the confirmed script. A leftover inflection, agreement error, a/an mistake, or did plus past tense caps grammar at level 1. Pitch lowers clarity only when the middle 80% of the contour is narrower than half an octave.",
     "语言和稿子结构共用一张表：2 级中位是 74，表示听得懂的合格。3 级是 86 / 92 / 97。清晰度、语法、稿子结构都可以到 3 级，但摘录必须在确认稿里；语法还要看出两种不同句式。系统没有逐词重音对齐，不会因此封死清晰度的 3 级。a/an 用错只是不记语法 3 级。词形重复、主谓不一致、did 加过去式仍把语法压到 1 级。音高只在中间 80% 窄于半个八度时，把清晰度的「高」降成「中」。":
       "Language and script structure share one scale. Level 2 mid is 74, a solid pass. Level 3 is 86, 92, or 97. Clarity, grammar, and structure can all reach level 3 when the quotes are in the confirmed script, and grammar also needs two sentence shapes. Missing word-level stress alignment does not block clarity level 3. An a/an mistake only blocks grammar level 3. A repeated inflection, agreement error, or did plus past tense still caps grammar at level 1. Pitch lowers a high clarity mark to mid only when the middle 80% of the contour is narrower than half an octave.",
+    "语法按确认稿评分。基础分达到 2 级及以上时，每处 a/an 错误扣 2 分，系统能确认的词形重复、主谓不一致或 did 用法错误每处扣 4 分，合计最多扣 12 分。基础分已是 0 或 1 级时，只提示这些错误。":
+      "Grammar uses the confirmed transcript. With a baseline of level 2 or above, the app deducts 2 points per a/an error and 4 per detected inflection restart, agreement error, or misuse of did, up to 12 points total. At levels 0 and 1 these findings are shown as feedback only.",
+    "基础分": "Base score",
+    "自动扣分": "Automatic deduction",
     "少见词读音（was、usually 这类日常词不列）":
       "Pronunciations for uncommon words (everyday words such as was and usually are left out)",
     "音标是词典里的美式读法，不是系统听出来的对错。":
@@ -356,6 +360,14 @@
     "确认后的逐字稿（可直接修改）：": "Confirmed transcript (editable):",
     "卡壳重复": "Repeated stumble",
     "可能听错": "Possible mishearing",
+    "橙色标出卡壳或重复。黄色提示可能听错，请回听后选择采用候选、保留原转写或手动修改。":
+      "Orange marks stumbles or repetitions. For yellow items, listen again, then accept the suggestion, keep the transcript, or edit the sentence.",
+    "请回听核对": "Listen again to check",
+    "候选用词": "Suggested wording",
+    "采用候选": "Accept suggestion",
+    "保留原转写": "Keep original transcript",
+    "请先处理标为「可能听错」的片段，再生成报告。":
+      "Review the passages marked as possible mishearings before generating the report.",
     "听这一句": "Play this sentence",
     "去掉重复：": "Remove the repeat: ",
     "校验断句回听（将候选录音片段发送至阿里云 DashScope 转写核对）":
@@ -430,6 +442,8 @@
     "🎙️ 回听原声片段（参考）": "Play original clip (reference)",
     "🎙️ 听整段原录音": "Play the full original recording",
     "听整段原录音": "Play the full original recording",
+    "从附近播放原录音": "Play the original recording from nearby",
+    "目前只显示整段平均语速，句子起止时间尚未核对。": "Only the overall pace is shown until sentence boundaries are verified.",
     "原声片段（参考）": "Original clip (approximate)",
     "无法唯一定位存疑句，请在逐字稿中手动修改。": "Edit the transcript directly when the flagged sentence cannot be located uniquely.",
     "重新练这一句": "Rehearse this sentence",
@@ -437,7 +451,13 @@
     "✕ 关闭": "✕ Close",
     "目标句：": "Target sentence:",
     "🔊 听示范": "🔊 Hear the example",
-    "上传你重新录的这一句（WAV / MP3 / M4A / OGG）": "Upload your new take of this sentence (WAV / MP3 / M4A / OGG)",
+    "也可以上传录音（WAV / MP3 / M4A / OGG）": "Or upload a recording (WAV / MP3 / M4A / OGG)",
+    "回听这次录音": "Play back this take",
+    "请先停止工作台的录音。": "Stop the recording in the practice workspace first.",
+    "正在等待麦克风授权…": "Waiting for microphone access…",
+    "请念目标句，读完后点「停止录音」。": "Read the target sentence, then select Stop recording.",
+    "录音完成，可以先回听再提交。": "Recording complete. Listen back before submitting.",
+    "没有录到音频，请再录一次。": "No audio was captured. Try recording again.",
     "提交后将这段录音发送给阿里云 DashScope 转写，并比较用词。": "Submitting sends this clip to Alibaba Cloud DashScope for transcription and wording comparison.",
     "提交再评": "Compare wording",
     "正在评估…": "Comparing…",
@@ -599,6 +619,7 @@
     ],
     [/^云端 API 已就绪 \((.+)\)$/, (m) => `Cloud API ready (${m[1]})`],
     [/^无法打开麦克风：(.+)$/, (m) => `Could not open the microphone: ${m[1]}`],
+    [/^无法保存录音：(.+)$/, (m) => `Could not save the recording: ${m[1]}`],
     [/^第 1 步出错：(.+)$/, (m) => `Step 1 error: ${m[1]}`],
     [/^生成报告出错：(.+)$/, (m) => `Report error: ${m[1]}`],
     [/^读取历史记录失败：(.+)$/, (m) => `Could not load history: ${m[1]}`],
