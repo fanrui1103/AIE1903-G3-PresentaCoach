@@ -1,0 +1,509 @@
+{
+  "timestamp": "2026-12-04 22:06:17",
+  "models": {
+    "asr": "qwen3-asr-flash",
+    "audio_llm": "qwen3-omni-flash",
+    "tts": "qwen3-tts-flash",
+    "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  },
+  "openrouter_enabled": false,
+  "openrouter_candidates": [],
+  "clips": [
+    {
+      "clip": "01_too_fast.wav",
+      "ground_truth_acoustics": {
+        "duration_s": 36.35,
+        "speech_s": 28.11,
+        "speech_ratio": 0.773,
+        "actual_wpm": 135.4,
+        "long_pause_count": 0,
+        "f0_mean_hz": 105.0,
+        "f0_std_hz": 21.0
+      },
+      "asr_comparison": {
+        "qwen3_asr_flash": {
+          "ms": 1803,
+          "words": 82,
+          "ok": true
+        },
+        "qwen3_omni_flash_asr": {
+          "ms": 3617,
+          "words": 82,
+          "ok": true
+        }
+      },
+      "step1_aligned_end_s": 35.6,
+      "coaching_ablation": {
+        "text_only_qwen_plus": {
+          "scores": {
+            "clarity_score": 82,
+            "grammar_score": 96,
+            "fluency_score": 78,
+            "structure_score": 85
+          },
+          "detected_acoustic_issues": [
+            "moderate pacing variation (e.g., 'locally. Second,' — slight rush after pause), minimal strategic pausing for emphasis",
+            "no verifiable pronunciation errors (transcript shows standard lexical choices and phrasing)"
+          ],
+          "critique_delivery": "整体表达清晰、逻辑顺畅，但语速略显均匀，缺乏关键信息处的停顿强调（如‘locally’后应稍作停顿以区分技术步骤）；句末降调使用基本得当，但‘catches problems that text alone will always miss’一句收尾力度稍弱，建议加强语调下沉与节奏收束，增强说服力与记忆点。",
+          "elapsed_ms": 4474,
+          "model": "qwen-plus"
+        },
+        "raw_audio_llm_no_vad": {
+          "estimated_duration_s": 21.0,
+          "estimated_long_pauses": 3,
+          "estimated_wpm": 140.0,
+          "scores": {
+            "clarity_score": 85,
+            "grammar_score": 90,
+            "fluency_score": 78,
+            "structure_score": 88
+          },
+          "critique_delivery": "演讲者语速较快，信息密度高，但部分句子衔接略显急促，存在3处明显长停顿（约1.2秒以上），影响流畅度。建议在关键转折处稍作停顿以增强听众理解。内容结构清晰，逻辑递进合理，但口语化表达略显生硬，可增加自然语调起伏以提升感染力。",
+          "elapsed_ms": 3628
+        },
+        "full_presentacoach": {
+          "elapsed_ms": 17301,
+          "scores": {
+            "clarity_score": 85,
+            "grammar_score": 90,
+            "fluency_score": 75,
+            "structure_score": 70
+          },
+          "pronunciation_words": [],
+          "delivery_flags_count": 4,
+          "structure_flags_count": 3,
+          "sections_count": 3,
+          "critique_delivery": "像背书面稿，语速135词/分偏慢，但没用停顿制造节奏感；重音全在‘measures’‘sends’‘compare’等技术词，没突出‘you’‘your voice’‘problems’等观众关心点；‘First, Second, Finally’没用语调或停顿区分，像念说明书。"
+        },
+        "openrouter_models": {},
+        "zhipu_glm4_voice": {
+          "ok": true,
+          "model": "glm-4-voice",
+          "elapsed_ms": 5594,
+          "json_compliant": false,
+          "parsed_scores": null,
+          "raw_reply_preview": "好的，我来给你一些反馈。你的语速有点快，有些句子听起来有点急促，可以试着放慢一些。停顿方面，你在一些关键句子后可以稍作停顿，这样能让听众更好地理解你的内容。发音上，你基本上发音清晰，但有些音节可以再稍微加强，比如“smart”这个词的发音。整体来说，多练习会帮助你提高的！"
+        }
+      },
+      "tts_probe": {
+        "ms": 2,
+        "ok": true,
+        "cached": true
+      }
+    },
+    {
+      "clip": "02_pauses_fillers.wav",
+      "ground_truth_acoustics": {
+        "duration_s": 55.17,
+        "speech_s": 35.13,
+        "speech_ratio": 0.637,
+        "actual_wpm": 95.7,
+        "long_pause_count": 1,
+        "f0_mean_hz": 110.9,
+        "f0_std_hz": 22.9
+      },
+      "asr_comparison": {
+        "qwen3_asr_flash": {
+          "ms": 1830,
+          "words": 88,
+          "ok": true
+        },
+        "qwen3_omni_flash_asr": {
+          "ms": 2923,
+          "words": 87,
+          "ok": true
+        }
+      },
+      "step1_aligned_end_s": 53.5,
+      "coaching_ablation": {
+        "text_only_qwen_plus": {
+          "scores": {
+            "clarity_score": 68,
+            "grammar_score": 89,
+            "fluency_score": 62,
+            "structure_score": 75
+          },
+          "detected_acoustic_issues": [
+            "frequent filler words ('uh', 'hmm', 'I mean')",
+            "repetition of phrases ('uh, hmm', 'uh, I mean')",
+            "lack of strategic pauses for emphasis or breath — pauses appear hesitant rather than deliberate"
+          ],
+          "critique_delivery": "发言中存在较多无意识的填充词（如'uh'、'hmm'、'I mean'），削弱了专业感和自信度；语句间缺乏有意识的停顿，导致节奏拖沓、重点模糊；虽语法基本正确，但即兴修正（如'Uh, I mean...'）暴露准备不足，影响信息传达的清晰度与可信度。建议精简开场白、用3秒呼吸停顿替代填充词，并对核心卖点（'local measurement'、'multi-model evaluation'、'real voice comparison'）设计重音与短暂停顿以增强记忆点。",
+          "elapsed_ms": 5669,
+          "model": "qwen-plus"
+        },
+        "raw_audio_llm_no_vad": {
+          "estimated_duration_s": 30.0,
+          "estimated_long_pauses": 3,
+          "estimated_wpm": 120.0,
+          "scores": {
+            "clarity_score": 85,
+            "grammar_score": 70,
+            "fluency_score": 75,
+            "structure_score": 80
+          },
+          "critique_delivery": "演讲者在介绍产品时表达意图清晰，但存在较多口语化停顿（如“uh, hmm”）和自我修正（如“I mean”），影响专业感。语速适中，但部分句子结构略显松散，建议精简冗余词句，增强逻辑连贯性。整体内容有创新点，但表达需更凝练以匹配3分钟时长。",
+          "elapsed_ms": 3255
+        },
+        "full_presentacoach": {
+          "elapsed_ms": 24858,
+          "scores": {
+            "clarity_score": 75,
+            "grammar_score": 85,
+            "fluency_score": 65,
+            "structure_score": 60
+          },
+          "pronunciation_words": [],
+          "delivery_flags_count": 5,
+          "structure_flags_count": 3,
+          "sections_count": 4,
+          "critique_delivery": "语速偏慢且停顿多，像在背稿子，缺乏自然交流感；‘Uh, hmm, I mean’等填充词暴露紧张，重音没落在关键词如‘smart presentation coach’或‘joint evaluation’上，导致重点模糊。"
+        },
+        "openrouter_models": {},
+        "zhipu_glm4_voice": {
+          "ok": true,
+          "model": "glm-4-voice",
+          "elapsed_ms": 4387,
+          "json_compliant": false,
+          "parsed_scores": null,
+          "raw_reply_preview": "好，我来给你一些反馈。你的语速有点快，有些句子不够清晰。停顿也很关键，可以帮助听众更好地理解你的内容。发音方面，有几个单词不太准确，注意元音和辅音的发音。整体来说，你的内容很有潜力，只要再注意一下语速和发音，效果会更好。"
+        }
+      },
+      "tts_probe": {
+        "ms": 2,
+        "ok": true,
+        "cached": true
+      }
+    },
+    {
+      "clip": "03_mispronounced.wav",
+      "ground_truth_acoustics": {
+        "duration_s": 55.17,
+        "speech_s": 39.28,
+        "speech_ratio": 0.712,
+        "actual_wpm": 91.4,
+        "long_pause_count": 0,
+        "f0_mean_hz": 108.8,
+        "f0_std_hz": 27.4
+      },
+      "asr_comparison": {
+        "qwen3_asr_flash": {
+          "ms": 1838,
+          "words": 84,
+          "ok": true
+        },
+        "qwen3_omni_flash_asr": {
+          "ms": 4038,
+          "words": 83,
+          "ok": true
+        }
+      },
+      "step1_aligned_end_s": 54.3,
+      "coaching_ablation": {
+        "text_only_qwen_plus": {
+          "scores": {
+            "clarity_score": 72,
+            "grammar_score": 94,
+            "fluency_score": 68,
+            "structure_score": 85
+          },
+          "detected_acoustic_issues": [
+            "inconsistent pause placement (e.g., 'stage. First' — abrupt stop before transition), lack of vocal emphasis on key differentiators ('only read your text' vs. 'how you actually sound'), weak stress on contrastive terms ('locally' vs. 'to a multi-mode model'), no audible intonation lift for the final claim ('catches problems... will always miss us' ends flat, undermining impact)"
+          ],
+          "critique_delivery": "语速偏快且缺乏自然停顿，关键信息点（如‘only read your text’、‘how you actually sound’）未通过重音或 slight pause 加以凸显；句末‘will always miss us’语调平直下降，削弱了核心主张的说服力，应改为升调或强调重读‘real voice’和‘always’以强化对比；整体节奏缺少呼吸感，易让听众难以跟上技术逻辑递进。",
+          "elapsed_ms": 6388,
+          "model": "qwen-plus"
+        },
+        "raw_audio_llm_no_vad": {
+          "estimated_duration_s": 21.0,
+          "estimated_long_pauses": 2,
+          "estimated_wpm": 140.0,
+          "scores": {
+            "clarity_score": 85,
+            "grammar_score": 70,
+            "fluency_score": 80,
+            "structure_score": 88
+          },
+          "critique_delivery": "演讲者语速较快，内容结构清晰，但存在语法错误（如“misses that text alone will always miss us”），且有两处明显长停顿（约1.2秒以上），影响流畅度。建议在正式演讲前进行语音校对和节奏训练，以提升专业度。",
+          "elapsed_ms": 4214
+        },
+        "full_presentacoach": {
+          "elapsed_ms": 16016,
+          "scores": {
+            "clarity_score": 75,
+            "grammar_score": 85,
+            "fluency_score": 70,
+            "structure_score": 65
+          },
+          "pronunciation_words": [],
+          "delivery_flags_count": 3,
+          "structure_flags_count": 3,
+          "sections_count": 5,
+          "critique_delivery": "语速仅91词/分，远低于目标130-160词/分，导致3分钟内容严重不足；停顿多为机械性短暂停顿，未用于强调重点或制造悬念；语调平缓缺乏舞台表现力。"
+        },
+        "openrouter_models": {},
+        "zhipu_glm4_voice": {
+          "ok": true,
+          "model": "glm-4-voice",
+          "elapsed_ms": 6406,
+          "json_compliant": false,
+          "parsed_scores": null,
+          "raw_reply_preview": "好的，我来给你一些反馈。你的语速有点快，有些句子听起来有点急。你可以试着放慢速度，让每个词都更清晰。还有，发音方面，你有一些元音发音不太准确，尤其是短元音。最后，停顿也很重要，在一些重要的词语或句子后稍作停顿，会让听众更容易理解你。整体来说，你的表达很流利，如果能注意一些细节，效果会更好。保持练习，加油！"
+        }
+      },
+      "tts_probe": {
+        "ms": 1,
+        "ok": true,
+        "cached": true
+      }
+    },
+    {
+      "clip": "04_chinglish_flat.wav",
+      "ground_truth_acoustics": {
+        "duration_s": 84.27,
+        "speech_s": 61.16,
+        "speech_ratio": 0.726,
+        "actual_wpm": 114.6,
+        "long_pause_count": 0,
+        "f0_mean_hz": 130.7,
+        "f0_std_hz": 37.0
+      },
+      "asr_comparison": {
+        "qwen3_asr_flash": {
+          "ms": 2537,
+          "words": 161,
+          "ok": true
+        },
+        "qwen3_omni_flash_asr": {
+          "ms": 3806,
+          "words": 155,
+          "ok": true
+        }
+      },
+      "step1_aligned_end_s": 83.5,
+      "coaching_ablation": {
+        "text_only_qwen_plus": {
+          "scores": {
+            "clarity_score": 72,
+            "grammar_score": 85,
+            "fluency_score": 64,
+            "structure_score": 78
+          },
+          "detected_acoustic_issues": [
+            "frequent filler words ('uh', 'so', 'uh' — appears 5 times in transcript)",
+            "repetition ('falling down' instead of 'falling down' → likely misstatement of 'falling down' vs intended 'falling down' or 'stumbling'; transcript contains 'falling down' which is grammatically inconsistent with context — probable verbal slip for 'falling down' or 'stumbling'",
+            "abrupt ending ('And that's all. Thank you.') lacking closure or transition"
+          ],
+          "critique_delivery": "口语表达中填充词过多（如‘呃’、‘那个’），严重干扰语言流畅性与专业感；句式结构较简单，部分逻辑衔接生硬（如‘success is not about never failing, falling down’明显语义断裂，应为‘not about never failing, but about falling down and getting back up’）；结尾仓促，缺乏总结升华与情感收束，削弱感染力；虽核心观点清晰、例证恰当，但口语节奏控制弱，易让听众注意力涣散。建议精简填充词、设计口语化过渡短语、并用重音+停顿强化关键句（如‘not the opposite of success — it’s part of the journey’）。",
+          "elapsed_ms": 7336,
+          "model": "qwen-plus"
+        },
+        "raw_audio_llm_no_vad": {
+          "estimated_duration_s": 120,
+          "estimated_long_pauses": 5,
+          "estimated_wpm": 120,
+          "scores": {
+            "clarity_score": 85,
+            "grammar_score": 70,
+            "fluency_score": 65,
+            "structure_score": 80
+          },
+          "critique_delivery": "演讲者在开场和过渡处有较多犹豫词（如“uh”），影响流畅度。语速较快，部分句子结构松散，语法错误（如“helps to us understand”）影响清晰度。但主题明确，结构完整，结尾有力。建议减少填充词，加强语法训练，放慢语速以提升清晰度。",
+          "elapsed_ms": 3468
+        },
+        "full_presentacoach": {
+          "elapsed_ms": 16891,
+          "scores": {
+            "clarity_score": 75,
+            "grammar_score": 70,
+            "fluency_score": 65,
+            "structure_score": 60
+          },
+          "pronunciation_words": [],
+          "delivery_flags_count": 3,
+          "structure_flags_count": 3,
+          "sections_count": 3,
+          "critique_delivery": "语速偏慢（115词/分），停顿多但无重点，像在逐字朗读，缺乏舞台感；重音未落在关键词如‘failure’‘lesson’‘rise’上，导致情感张力不足。"
+        },
+        "openrouter_models": {},
+        "zhipu_glm4_voice": {
+          "ok": true,
+          "model": "glm-4-voice",
+          "elapsed_ms": 1936,
+          "json_compliant": false,
+          "parsed_scores": null,
+          "raw_reply_preview": "好的，我给你一个JSON格式的反馈。请稍等。"
+        }
+      },
+      "tts_probe": {
+        "ms": 1,
+        "ok": true,
+        "cached": true
+      }
+    },
+    {
+      "clip": "rehearsal_demo_procrastination.wav",
+      "ground_truth_acoustics": {
+        "duration_s": 140.75,
+        "speech_s": 99.32,
+        "speech_ratio": 0.706,
+        "actual_wpm": 110.0,
+        "long_pause_count": 2,
+        "f0_mean_hz": 125.5,
+        "f0_std_hz": 23.5
+      },
+      "asr_comparison": {
+        "qwen3_asr_flash": {
+          "ms": 3982,
+          "words": 258,
+          "ok": true
+        },
+        "qwen3_omni_flash_asr": {
+          "ms": 4815,
+          "words": 258,
+          "ok": true
+        }
+      },
+      "step1_aligned_end_s": 120.75,
+      "coaching_ablation": {
+        "text_only_qwen_plus": {
+          "scores": {
+            "clarity_score": 92,
+            "grammar_score": 98,
+            "fluency_score": 94,
+            "structure_score": 96
+          },
+          "detected_acoustic_issues": [],
+          "critique_delivery": "口语表达清晰自然，逻辑递进流畅：开篇设问引发共鸣，定义纠偏（懒惰→不适回避）精准有力；三个原因层层展开，每点均配具象例子与可操作建议，符合认知节奏。句式富于变化（短句强调、排比增强气势、设问引导思考），无冗余填充词或重复赘述。语义衔接紧密（如‘temporary relief… but the relief comes with a cost’‘starts messy, then improves’），体现成熟口语逻辑。唯一可微调处：结尾略显收束仓促，若在‘exactly when we feel uncomfortable’后增加半秒停顿并以沉稳语调收尾‘So the real skill isn’t avoiding discomfort—it’s starting *with* it’，将更强化收束力与记忆点。",
+          "elapsed_ms": 5523,
+          "model": "qwen-plus"
+        },
+        "raw_audio_llm_no_vad": {
+          "estimated_duration_s": 180.0,
+          "estimated_long_pauses": 3,
+          "estimated_wpm": 140.0,
+          "scores": {
+            "clarity_score": 95,
+            "grammar_score": 98,
+            "fluency_score": 92,
+            "structure_score": 97
+          },
+          "critique_delivery": "演讲者语速适中，节奏清晰，结构分明，开场问候自然，过渡流畅。但存在3处明显长停顿（约1.2秒以上），主要出现在段落转换处，如“Think about it.”、“So why do we procrastinate?”、“Third, we are surrounded by distractions.”，建议在这些节点减少停顿或用语气词/填充词过渡，以增强连贯性。整体表达富有感染力，例证贴切，但可稍加手势或眼神互动提升现场表现力。",
+          "elapsed_ms": 3581
+        },
+        "full_presentacoach": {
+          "elapsed_ms": 16649,
+          "scores": {
+            "clarity_score": 85,
+            "grammar_score": 90,
+            "fluency_score": 75,
+            "structure_score": 70
+          },
+          "pronunciation_words": [],
+          "delivery_flags_count": 3,
+          "structure_flags_count": 3,
+          "sections_count": 3,
+          "critique_delivery": "语速过慢且停顿机械，像背稿而非自然交流；关键转折词如‘First’‘Second’‘Third’未加重音，听众听不出结构；长停顿（如80s、94s）打断节奏，像卡壳。"
+        },
+        "openrouter_models": {},
+        "zhipu_glm4_voice": {
+          "ok": true,
+          "model": "glm-4-voice",
+          "elapsed_ms": 6147,
+          "json_compliant": false,
+          "parsed_scores": null,
+          "raw_reply_preview": "好的，我来给你一些反馈。你的语速有点快，有时候听众可能听不太清。你可以试着放慢速度，给听众一点时间消化信息。另外，发音方面，有些辅音不太清晰，比如“ Progressive”中的“ive”音。整体来说，内容很有深度，如果能注意语速和发音，效果会更好。"
+        }
+      },
+      "tts_probe": {
+        "ms": 1,
+        "ok": true,
+        "cached": true
+      }
+    },
+    {
+      "clip": "librispeech_eng_6930-75918-0000.wav",
+      "ground_truth_acoustics": {
+        "duration_s": 3.5,
+        "speech_s": 3.05,
+        "speech_ratio": 0.87,
+        "actual_wpm": 137.1,
+        "long_pause_count": 0,
+        "f0_mean_hz": 183.7,
+        "f0_std_hz": 73.7
+      },
+      "asr_comparison": {
+        "qwen3_asr_flash": {
+          "ms": 683,
+          "words": 8,
+          "ok": true
+        },
+        "qwen3_omni_flash_asr": {
+          "ms": 1105,
+          "words": 8,
+          "ok": true
+        }
+      },
+      "step1_aligned_end_s": 3.5,
+      "coaching_ablation": {
+        "text_only_qwen_plus": {
+          "scores": {
+            "clarity_score": 75,
+            "grammar_score": 95,
+            "fluency_score": 70,
+            "structure_score": 65
+          },
+          "detected_acoustic_issues": [
+            "insufficient contextual framing (no subject introduction or purpose statement), abrupt sentence cadence suggesting possible monotonous delivery or lack of strategic pauses, no vocal variety detectable from text alone"
+          ],
+          "critique_delivery": "口语表达缺乏开场引导与逻辑锚点，听众难以迅速把握语境与重点；单句‘Concord returned to its place amidst the tents.’虽语法正确，但孤立出现，未建立主语身份（Concord 是人？地名？组织？）、时间背景或叙事意图，导致信息接收断层；整体结构松散，无清晰起承转合，不符合3分钟演讲所需的节奏控制与信息分层。建议补充简明开场（如‘Let me take you back to that historic encampment…’），用连接词显化逻辑，并设计2–3处自然停顿点以增强听觉可解性。",
+          "elapsed_ms": 5616,
+          "model": "qwen-plus"
+        },
+        "raw_audio_llm_no_vad": {
+          "estimated_duration_s": 2.5,
+          "estimated_long_pauses": 0,
+          "estimated_wpm": 120.0,
+          "scores": {
+            "clarity_score": 95,
+            "grammar_score": 100,
+            "fluency_score": 90,
+            "structure_score": 85
+          },
+          "critique_delivery": "中文点评：语句简洁清晰，语速适中，无明显停顿，适合演讲场景。建议在‘Concord’和‘tents’处稍作强调，以增强画面感。整体表现良好，符合3分钟演讲的节奏要求。",
+          "elapsed_ms": 1899
+        },
+        "full_presentacoach": {
+          "elapsed_ms": 7903,
+          "scores": {
+            "clarity_score": 85,
+            "grammar_score": 90,
+            "fluency_score": 75,
+            "structure_score": 50
+          },
+          "pronunciation_words": [],
+          "delivery_flags_count": 1,
+          "structure_flags_count": 1,
+          "sections_count": 1,
+          "critique_delivery": "语速137词/分偏慢，但内容太少导致整体节奏空洞。语调虽有起伏，但无重点词强调，像在读句子而非演讲。没有停顿引导听众思考，也没有与PPT或观众眼神互动。"
+        },
+        "openrouter_models": {},
+        "zhipu_glm4_voice": {
+          "ok": true,
+          "model": "glm-4-voice",
+          "elapsed_ms": 3151,
+          "json_compliant": false,
+          "parsed_scores": null,
+          "raw_reply_preview": "好的，我来给你一些反馈。你的语速有点快，需要注意控制。停顿的地方可以更自然一些，这样听众更容易理解。发音方面，\"amidst\"这个词的发音可能需要加强，整体上保持清晰会更有效。希望你继续努力！"
+        }
+      },
+      "tts_probe": {
+        "ms": 0,
+        "ok": true,
+        "cached": true
+      }
+    }
+  ],
+  "zhipu_enabled": true
+}
