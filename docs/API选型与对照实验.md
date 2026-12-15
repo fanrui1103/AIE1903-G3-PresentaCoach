@@ -18,7 +18,7 @@
 
 ## 二、消融与基线对照实验（实测脚本：`app/eval_ablation.py`）
 
-实验日期：`2026-12-04` | 测试集：**6 条本地真实录音**（`samples/ablation/01..04*.wav` 4 条组员可控缺陷试讲 + `rehearsal_demo_procrastination.wav` 140.75s 完整试讲 + `librispeech_eng_6930-75918-0000.wav` 3.5s 标准参考） | 原始结果：`app/cache/results/ablation_report.json`
+实验日期：`2026-12-04` | 测试集：**6 条本地真实录音**（`samples/ablation/01..04*.wav` 4 条组员可控缺陷试讲 + `rehearsal_demo_procrastination.wav` 140.75s 完整试讲 + `librispeech_eng_6930-75918-0000.wav` 3.5s 标准参考） | 原始结果已提交：`docs/ablation_report.json`。程序再跑仍写到 `app/cache/results/`，那个文件夹不上传
 
 ### 实验 1：为什么「专用 ASR (`qwen3-asr-flash`)」优于「Omni 直接转写」？
 
